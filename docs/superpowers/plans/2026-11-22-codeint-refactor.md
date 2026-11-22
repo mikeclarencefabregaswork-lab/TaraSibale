@@ -142,9 +142,19 @@ Characterization corrected a fixture selector to click the visible theme label i
 
 User approved proceeding with itinerary.ts and ItineraryPlanner.tsx. Baseline production erosion 0.5123, duplication 0.0733; generator complexity 46, planner complexity 19, day renderer complexity 21, item renderer complexity 15.
 
-- [ ] Characterize scheduling boundaries, output identity/order and input immutability, plus custom stops, drag/drop, generation controls and ferry disruption behavior.
-- [ ] Separate same-day validation, arrival/final/middle-day scheduling and shared item mapping without changing timing rules, IDs, copy or optional-ferry behavior.
-- [ ] Extract controlled planner configuration/day/activity components while retaining saved state and event handlers in the parent.
-- [ ] Run focused and root checks, desktop/mobile regressions, a fresh read-only review and same-config analyzer comparison.
+- [x] Characterize scheduling boundaries, output identity/order and input immutability, plus custom stops, drag/drop, generation controls and ferry disruption behavior.
+- [x] Separate same-day validation, arrival/final/middle-day scheduling and shared item mapping without changing timing rules, IDs, copy or optional-ferry behavior.
+- [x] Extract controlled planner configuration/day/activity components while retaining saved state and event handlers in the parent.
+- [x] Run focused and root checks, desktop/mobile regressions, a fresh read-only review and same-config analyzer comparison.
 
 Preserve existing warnings and earlier refactors. No branches, commits, dependencies, database changes, analyzer exclusions or unrelated behavioral fixes.
+
+### Itinerary continuation results
+
+Same-config codeint 0.4.0 production erosion: 0.5123 -> 0.4480; duplication: 0.0733 -> 0.0708; complexity findings: 41 -> 37; clone groups: 30 -> 29; clone lines: 1343 -> 1311. Import cycles remain zero. generateItinerary (previous complexity 46) and the main planner component (previous 19) are no longer flagged. The remaining itinerary finding is ItineraryDayCard, complexity 13 (previous day renderer 21).
+
+Separated same-day ferry validation, arrival/exploration/departure scheduling and shared attraction/ferry/checkout item factories. Extracted controlled planner toolbar, configuration, ferry selector, day card, activity card, custom form and ferry disruption notice. Shared drag/edit prop contracts remove repeated declarations. Parent retains useSavedState, generation, drag/edit handlers, copy and print. Existing timings, labels, IDs, ordering, default/fallback values and optional-ferry behavior are preserved. Ferry selectors now associate visible labels with unique select IDs.
+
+Verification: 1200 original/refactored generation comparisons passed (five day-count values, five attraction counts, four arrival variants, twelve departure variants), including identical errors and frozen inputs. Added durable tests for exact boarding/checkout boundaries, four-day ordering/IDs, empty/ferry-free defaults and immutability. Root typecheck PASS; lint exit 0 with the same two existing warnings; unit suite PASS (69 frontend + 26 backend); isolated integration PASS (28); build PASS. Final chromium/mobile-chromium suite: 33 PASS, 1 intentional desktop-only skip. Tests cover regeneration, ferry swap identity, custom stop creation/deletion, synthetic cross-day drag/drop, clipboard output and print callback, plus previous routes/header/map/admin/auth flows. Synthetic drag events verify handlers in both viewport projects, not native mobile touch dragging. Independent review: no actionable findings. git diff --check PASS.
+
+The existing backend on port 3001 was left running. Browser verification used a temporary config in /tmp with isolated ports 3014 and 5184. Initial extraction typechecking caught stale imports, inferred relative type references and a narrowed drag target that needed its existing null state represented in shared props; these were corrected before final checks. An intermediate duplicate-prop increase was resolved with shared contracts and ferry selectors. Earlier account-focus and overlay-centering failures were outside this pass and were not rerun. No dependencies, commits, branches, backend changes or analyzer configuration edits were made.

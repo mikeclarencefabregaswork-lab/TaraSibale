@@ -19,7 +19,10 @@ function clockTime(minutes: number): string {
   return `${String(hour % 12 || 12).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")} ${hour >= 12 ? "PM" : "AM"}`;
 }
 
-interface GenerationContext extends GenerateOptions { attractionPool: Attraction[]; dayTripVisitFits: boolean; }
+interface GenerationContext extends GenerateOptions {
+  attractionPool: Attraction[];
+  dayTripVisitFits: boolean;
+}
 
 const DAY_TRIP_FERRY_ERROR = "Choose valid same-day ferries with a return at least 30 minutes after island arrival, or select a multi-day trip. Check the ferry times with the operator.";
 
@@ -42,22 +45,49 @@ function validateDayTrip(arrivalFerry: FerryRoute | undefined, departureFerry: F
 
 function createAttractionItem(attraction: Attraction, itineraryId: string, time: string, suffix = ""): ItineraryItem {
   return {
-    id: `item-att-${attraction.id}-${itineraryId}${suffix}`, title: attraction.name, category: attraction.category, time, duration: "2 hours",
-    location: attraction.locationName, notes: attraction.description, image: attraction.image, attractionId: attraction.id, cost: attraction.entryFee, badge: attraction.category.toUpperCase(),
+    id: `item-att-${attraction.id}-${itineraryId}${suffix}`,
+    title: attraction.name,
+    category: attraction.category,
+    time,
+    duration: "2 hours",
+    location: attraction.locationName,
+    notes: attraction.description,
+    image: attraction.image,
+    attractionId: attraction.id,
+    cost: attraction.entryFee,
+    badge: attraction.category.toUpperCase(),
   };
 }
 
 const FERRY_ITEM_DETAILS = {
-  arrival: { prefix: "arr", suffix: "1", verb: "Arrive", time: "08:30 AM", duration: "1 hr 45 min crossing", notes: "Boarding at port terminal. Keep ticket and ID ready.", badge: "Sea Crossing" },
-  departure: { prefix: "dep", suffix: "5", verb: "Depart", time: "11:00 AM", duration: "Sea voyage home", notes: "Arrive at Concepcion Port 30 minutes before departure.", badge: "Departure" },
+  arrival: {
+    prefix: "arr", suffix: "1", verb: "Arrive", time: "08:30 AM",
+    duration: "1 hr 45 min crossing",
+    notes: "Boarding at port terminal. Keep ticket and ID ready.",
+    badge: "Sea Crossing",
+  },
+  departure: {
+    prefix: "dep", suffix: "5", verb: "Depart", time: "11:00 AM",
+    duration: "Sea voyage home",
+    notes: "Arrive at Concepcion Port 30 minutes before departure.",
+    badge: "Departure",
+  },
 };
 
 function createFerryItem(ferry: FerryRoute, itineraryId: string, kind: keyof typeof FERRY_ITEM_DETAILS): ItineraryItem {
   const details = FERRY_ITEM_DETAILS[kind];
   return {
-    id: `item-${details.prefix}-${itineraryId}-${details.suffix}`, title: `${details.verb} via ${ferry.boatName}`, category: "ferry",
-    time: ferry.departureTime || details.time, duration: details.duration, location: ferry.origin + " ➔ " + ferry.destination,
-    notes: ferry.notes || details.notes, isFerry: true, ferryId: ferry.id, badge: details.badge, cost: ferry.fare,
+    id: `item-${details.prefix}-${itineraryId}-${details.suffix}`,
+    title: `${details.verb} via ${ferry.boatName}`,
+    category: "ferry",
+    time: ferry.departureTime || details.time,
+    duration: details.duration,
+    location: ferry.origin + " ➔ " + ferry.destination,
+    notes: ferry.notes || details.notes,
+    isFerry: true,
+    ferryId: ferry.id,
+    badge: details.badge,
+    cost: ferry.fare,
   };
 }
 
