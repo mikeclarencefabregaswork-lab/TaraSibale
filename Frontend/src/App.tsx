@@ -1,3 +1,5 @@
+import { AppContentGate } from "./components/AppContentGate";
+import { AppRoutes } from "./components/AppRoutes";
 import { SurfacePresence } from "./components/SurfacePresence";
 import { readPreference, useTheme } from "./theme";
 import { pageSlideDirection } from "./navigation";
@@ -8,8 +10,7 @@ import { ToastViewport } from "./components/ToastViewport";
 import { PageSkeleton } from "./components/Skeletons";
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "./api";
-import { AttractionsSection } from "./components/AttractionsSection";
-import { BookingSection } from "./components/BookingSection";
+
 import { BottomNavBar } from "./components/BottomNavBar";
 import {
   ActiveFerryAlert,
@@ -17,7 +18,7 @@ import {
 } from "./components/FerryAlertBanner";
 import { Footer } from "./components/Footer";
 import { Header } from "./components/Header";
-import { Hero } from "./components/Hero";
+
 import { MaritimeSimulatorBar } from "./components/MaritimeSimulatorBar";
 import { PullToRefresh } from "./components/PullToRefresh";
 import type { CultureItem, HikingTrail } from "./types";
@@ -45,55 +46,8 @@ import {
 } from "./types";
 
 const AuthModal = lazy(() => import("./components/AuthModal").then(module => ({ default: module.AuthModal })));
-const AuthPage = lazy(() => import("./components/AuthPage").then(module => ({ default: module.AuthPage })));
+
 const LiveChatBot = lazy(() => import("./components/LiveChatBot").then(module => ({ default: module.LiveChatBot })));
-const ReviewSystem = lazy(() => import("./components/ReviewSystem").then(module => ({ default: module.ReviewSystem })));
-const AdminPage = lazy(() =>
-  import("./components/AdminPage").then((module) => ({
-    default: module.AdminPage,
-  })),
-);
-const InteractiveMap = lazy(() =>
-  import("./components/InteractiveMap").then((module) => ({
-    default: module.InteractiveMap,
-  })),
-);
-
-const CloudVaultCalendar = lazy(() =>
-  import("./components/CloudVaultCalendar").then((module) => ({
-    default: module.CloudVaultCalendar,
-  })),
-);
-
-const CulturalGuide = lazy(() =>
-  import("./components/CulturalGuide").then((module) => ({
-    default: module.CulturalGuide,
-  })),
-);
-
-const GroupMessaging = lazy(() =>
-  import("./components/GroupMessaging").then((module) => ({
-    default: module.GroupMessaging,
-  })),
-);
-
-const ItineraryPlanner = lazy(() =>
-  import("./components/ItineraryPlanner").then((module) => ({
-    default: module.ItineraryPlanner,
-  })),
-);
-
-const SocialFeed = lazy(() =>
-  import("./components/SocialFeed").then((module) => ({
-    default: module.SocialFeed,
-  })),
-);
-
-const TravelInfoSection = lazy(() =>
-  import("./components/TravelInfoSection").then((module) => ({
-    default: module.TravelInfoSection,
-  })),
-);
 
 const VALID_TABS = [
   "explore",
@@ -599,6 +553,27 @@ export default function App() {
   }, [handleOpenReviewForAttraction]);
   const handleMapAccommodation = useCallback(() => setActiveTab("stay"), [setActiveTab]);
 
+  const handleUpdateReview = (updated: Review) => {
+    if (currentUserId.current === currentUser?.id)
+      setReviews((old) =>
+        old.map((review) => review.id === updated.id ? updated : review),
+      );
+  };
+  const handleUpdatePost = (updated: SocialPost) => {
+    if (currentUserId.current === currentUser?.id)
+      setSocialPosts((old) =>
+        old.map((post) => post.id === updated.id ? updated : post),
+      );
+  };
+  const handleUpdateVerificationApplicants = async (items: VerificationApplicant[]) => {
+    await api("/api/admin/verifications", items, "PUT");
+    setVerificationApplicants(items);
+  };
+  const handleUpdateSystemPermissions = async (permissions: SystemPermissions) => {
+    await api("/api/admin/permissions", permissions, "PUT");
+    setSystemPermissions(permissions);
+  };
+
   return (
     <UserStateContext.Provider
       value={{
@@ -679,229 +654,48 @@ export default function App() {
             <main id="main-content" tabIndex={-1} className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 xl:px-10 pt-6">
               <div key={activeTab} className="page-transition" data-slide-direction={navigation.direction}>
                 <Suspense fallback={<PageSkeleton tab={activeTab} />}>
-                  {!["auth", "login", "signup"].includes(activeTab) &&
-                  !apiError &&
-                  (!stateReady ||
-                    (isLoadingContent &&
-                      !attractions.length &&
-                      !accommodations.length)) ? (
-                    <PageSkeleton tab={activeTab} />
-                  ) : !stateReady &&
-                    apiError &&
-                    !["auth", "login", "signup"].includes(activeTab) ? (
-                    <div
-                      role="status"
-                      className="p-8 rounded-3xl bg-white dark:bg-slate-900 space-y-4">
-                      <p>Your account content could not be loaded.</p>
-                      <button
-                        onClick={() => window.location.reload()}
-                        className="rounded-xl px-4 py-2 bg-teal-500 text-slate-950 font-bold">
-                        Retry loading page
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="page-ready">
-                      {/* Render Tab Content */}
-                      {activeTab === "explore" && (
-                        <div className="space-y-10">
-                          <Hero
-                            setActiveTab={setActiveTab}
-                            onOpenAiChat={openGuide}
-                            isDarkMode={isDarkMode}
-                          />
-
-                          <AttractionsSection
-                            attractions={attractions}
-                            isDarkMode={isDarkMode}
-                            onOpenReviewModal={handleOpenReviewForAttraction}
-                            searchQuery={searchQuery}
-                            isLoading={isLoadingContent}
-                          />
-
-                          <BookingSection
-                            accommodations={accommodations}
-                            isDarkMode={isDarkMode}
-                            key={currentUser?.id || "guest"}
-                            onAddBooking={handleAddBooking}
-                            userBookings={userBookings}
-                            isLoading={isLoadingContent}
-                          />
-
-                          <Suspense fallback={<p role="status">Loading reviews…</p>}>
-                          <ReviewSystem
-                            key={`${currentUser?.id || "guest"}-${preSelectedReviewTarget || "reviews"}`}
-                            reviews={reviews}
-                            attractions={attractions}
-                            accommodations={accommodations}
-                            isDarkMode={isDarkMode}
-                            onAddReview={handleAddReview}
-                            onUpdateReview={(updated) => {
-                              if (currentUserId.current === currentUser?.id)
-                                setReviews((old) =>
-                                  old.map((review) =>
-                                    review.id === updated.id ? updated : review,
-                                  ),
-                                );
-                            }}
-                            preSelectedTargetId={preSelectedReviewTarget}
-                          />
-                          </Suspense>
-                        </div>
-                      )}
-
-                      {activeTab === "itinerary" &&
-                        stateReady &&
-                        !isLoadingContent && (
-                          <ItineraryPlanner
-                            key={currentUser?.id || "guest"}
-                            attractions={attractions}
-                            ferryRoutes={ferryRoutes}
-                            accommodations={accommodations}
-                            isDarkMode={isDarkMode}
-                            onSwapFerry={handleSwapItineraryFerry}
-                          />
-                        )}
-
-                      {activeTab === "map" && (
-                        <InteractiveMap
-                          hikingTrails={hikingTrails}
-                          attractions={attractions}
-                          accommodations={accommodations}
-                          isDarkMode={isDarkMode}
-                          onSelectAttraction={handleMapAttraction}
-                          onSelectAccommodation={handleMapAccommodation}
-                          isOffline={isOffline}
-                        />
-                      )}
-
-                      {activeTab === "stay" && (
-                        <BookingSection
-                          accommodations={accommodations}
-                          isDarkMode={isDarkMode}
-                          key={currentUser?.id || "guest"}
-                          onAddBooking={handleAddBooking}
-                          userBookings={userBookings}
-                          isLoading={isLoadingContent}
-                        />
-                      )}
-
-                      {activeTab === "guide" && (
-                        <CulturalGuide
-                          cultureItems={cultureItems}
-                          isDarkMode={isDarkMode}
-                        />
-                      )}
-
-                      {activeTab === "travel" && stateReady && (
-                        <TravelInfoSection
-                          ferryRoutes={ferryRoutes}
-                          lastUpdated={lastRefreshedAt || undefined}
-                          isDarkMode={isDarkMode}
-                        />
-                      )}
-
-                      {activeTab === "group" && stateReady && (
-                        <GroupMessaging
-                          messages={groupMessages}
-                          isDarkMode={isDarkMode}
-                          onSendMessage={handleSendGroupMessage}
-                        />
-                      )}
-
-                      {activeTab === "documents" && stateReady && (
-                        <CloudVaultCalendar
-                          isDarkMode={isDarkMode}
-                          bookings={userBookings}
-                        />
-                      )}
-
-                      {activeTab === "social" && (
-                        <SocialFeed
-                          key={currentUser?.id || "guest"}
-                          posts={socialPosts}
-                          isDarkMode={isDarkMode}
-                          onAddPost={handleAddPost}
-                          onUpdatePost={(updated) => {
-                            if (currentUserId.current === currentUser?.id)
-                              setSocialPosts((old) =>
-                                old.map((post) =>
-                                  post.id === updated.id ? updated : post,
-                                ),
-                              );
-                          }}
-                        />
-                      )}
-
-                      {activeTab === "reviews" && (
-                        <ReviewSystem
-                          key={`${currentUser?.id || "guest"}-${preSelectedReviewTarget || "reviews"}`}
-                          reviews={reviews}
-                          attractions={attractions}
-                          accommodations={accommodations}
-                          isDarkMode={isDarkMode}
-                          onAddReview={handleAddReview}
-                          onUpdateReview={(updated) => {
-                            if (currentUserId.current === currentUser?.id)
-                              setReviews((old) =>
-                                old.map((review) =>
-                                  review.id === updated.id ? updated : review,
-                                ),
-                              );
-                          }}
-                          preSelectedTargetId={preSelectedReviewTarget}
-                        />
-                      )}
-
-                      {/* Dedicated Admin Dashboard Tab */}
-                      {activeTab === "admin" && (
-                        <AdminPage
-                          isDarkMode={isDarkMode}
-                          currentUser={currentUser}
-                          attractions={attractions}
-                          onUpdateAttractions={(items) =>
-                            updateCatalog({ attractions: items })
-                          }
-                          accommodations={accommodations}
-                          onUpdateAccommodations={(items) =>
-                            updateCatalog({ accommodations: items })
-                          }
-                          verificationApplicants={verificationApplicants}
-                          onUpdateVerificationApplicants={async (items) => {
-                            await api("/api/admin/verifications", items, "PUT");
-                            setVerificationApplicants(items);
-                          }}
-                          systemPermissions={systemPermissions}
-                          onUpdateSystemPermissions={async (permissions) => {
-                            await api(
-                              "/api/admin/permissions",
-                              permissions,
-                              "PUT",
-                            );
-                            setSystemPermissions(permissions);
-                          }}
-                          onLoginAsAdmin={() => setActiveTab("login")}
-                          setActiveTab={setActiveTab}
-                        />
-                      )}
-
-                      {/* Dedicated Full-Page Auth and Profile View */}
-                      {(activeTab === "auth" ||
-                        activeTab === "login" ||
-                        activeTab === "signup") && (
-                        <AuthPage
-                          key={activeTab}
-                          initialMode={
-                            activeTab === "signup" ? "signup" : "login"
-                          }
-                          isDarkMode={isDarkMode}
-                          currentUser={currentUser}
-                          onLoginSuccess={handleLoginSuccess}
-                          onLogout={handleLogout}
-                          setActiveTab={setActiveTab}
-                        />
-                      )}
-                    </div>
-                  )}
+                  <AppContentGate activeTab={activeTab} stateReady={stateReady} isLoadingContent={isLoadingContent}
+                    apiError={apiError} attractionCount={attractions.length} accommodationCount={accommodations.length}>
+                    <AppRoutes
+                      activeTab={activeTab}
+                      setActiveTab={setActiveTab}
+                      openGuide={openGuide}
+                      isDarkMode={isDarkMode}
+                      attractions={attractions}
+                      handleOpenReviewForAttraction={handleOpenReviewForAttraction}
+                      searchQuery={searchQuery}
+                      isLoadingContent={isLoadingContent}
+                      accommodations={accommodations}
+                      currentUser={currentUser}
+                      handleAddBooking={handleAddBooking}
+                      userBookings={userBookings}
+                      preSelectedReviewTarget={preSelectedReviewTarget}
+                      reviews={reviews}
+                      handleAddReview={handleAddReview}
+                      handleUpdateReview={handleUpdateReview}
+                      stateReady={stateReady}
+                      ferryRoutes={ferryRoutes}
+                      handleSwapItineraryFerry={handleSwapItineraryFerry}
+                      hikingTrails={hikingTrails}
+                      handleMapAttraction={handleMapAttraction}
+                      handleMapAccommodation={handleMapAccommodation}
+                      isOffline={isOffline}
+                      cultureItems={cultureItems}
+                      lastRefreshedAt={lastRefreshedAt}
+                      groupMessages={groupMessages}
+                      handleSendGroupMessage={handleSendGroupMessage}
+                      socialPosts={socialPosts}
+                      handleAddPost={handleAddPost}
+                      handleUpdatePost={handleUpdatePost}
+                      updateCatalog={updateCatalog}
+                      verificationApplicants={verificationApplicants}
+                      handleUpdateVerificationApplicants={handleUpdateVerificationApplicants}
+                      systemPermissions={systemPermissions}
+                      handleUpdateSystemPermissions={handleUpdateSystemPermissions}
+                      handleLoginSuccess={handleLoginSuccess}
+                      handleLogout={handleLogout}
+                    />
+                  </AppContentGate>
                 </Suspense>
               </div>
             </main>

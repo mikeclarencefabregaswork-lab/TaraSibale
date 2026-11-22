@@ -1,0 +1,29 @@
+{
+  "$schema": "https://raw.githubusercontent.com/avidianity/codeint/v0.4.0/schema/codeint.schema.json",
+  "source_sets": {
+    "production": [],
+    "test": [],
+    "generated": [],
+    "vendored": []
+  },
+  "budgets": {
+    "production": {},
+    "test": {},
+    "generated": {},
+    "vendored": {}
+  },
+  "regression_limits": {},
+  "languages": [
+    {
+      "plugin": "typescript-javascript",
+      "include": [
+        "Backend",
+        "Frontend",
+        "playwright.config.ts",
+        "scripts",
+        "tarasibale-test"
+      ],
+      "exclude": []
+    }
+  ]
+}

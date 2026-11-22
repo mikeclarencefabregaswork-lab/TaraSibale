@@ -118,3 +118,47 @@ test("an early catalog departure checks out before boarding and skips later sigh
 test("a final-day departure too near midnight rejects rather than inventing a previous-day checkout", () => {
   assert.throws(() => generateItinerary({ numDays: 2, chosenAttractions: attractions, arrivalFerry: arrival, departureFerry: { ...departure, departureTime: "12:30 AM", arrivalTime: "02:15 AM" }, itineraryId: "midnight" }), /later return ferry.*checkout.*boarding/i);
 });
+
+test("a day trip accepts exactly the 30-minute boarding window without adding a visit", () => {
+  const plan = generateItinerary({ numDays: 1, chosenAttractions: attractions, arrivalFerry: arrival,
+    departureFerry: { ...departure, departureTime: "10:45 AM", arrivalTime: "12:30 PM" }, itineraryId: "boarding" });
+  assert.deepEqual(plan[0].items.map(item => item.id), ["item-arr-boarding-1", "item-dep-boarding-5"]);
+});
+
+test("final-day sightseeing and market checkout preserve their exact boundary minutes", () => {
+  for (const [departureTime, hasVisit, title, time] of [
+    ["09:29 AM", false, "Homestay Check-Out & Port Boarding", "08:29 AM"],
+    ["09:30 AM", true, "Homestay Check-Out & Port Boarding", "08:30 AM"],
+    ["10:29 AM", true, "Homestay Check-Out & Port Boarding", "09:29 AM"],
+    ["10:30 AM", true, "Local Market Souvenirs & Homestay Check-Out", "09:00 AM"],
+  ] as const) {
+    const plan = generateItinerary({ numDays: 2, chosenAttractions: attractions, arrivalFerry: arrival,
+      departureFerry: { ...departure, departureTime }, itineraryId: "boundary" });
+    assert.equal(plan[1].items.some(item => item.attractionId), hasVisit);
+    assert.deepEqual(plan[1].items.find(item => item.id === "item-souvenir-boundary-4")?.time, time);
+    assert.equal(plan[1].items.find(item => item.id === "item-souvenir-boundary-4")?.title, title);
+  }
+});
+
+test("four-day generation consumes attractions once in order with stable middle-day IDs", () => {
+  const places = Array.from({ length: 10 }, (_, i) => ({ ...attractions[0], id: `place-${i}`, name: `Place ${i}` }));
+  const before = structuredClone({ places, arrival, departure });
+  const plan = generateItinerary({ numDays: 4, chosenAttractions: places, arrivalFerry: arrival, departureFerry: departure, itineraryId: "order" });
+  assert.deepEqual(plan.map(day => day.items.filter(item => item.attractionId).map(item => item.attractionId)), [
+    ["place-0"], ["place-1", "place-2", "place-3", "place-4"], ["place-5", "place-6", "place-7", "place-8"], ["place-9"],
+  ]);
+  assert.deepEqual(plan[1].items.map(item => [item.id, item.time]), [
+    ["item-att-place-1-order-0", "08:00 AM"], ["item-att-place-2-order-1", "11:00 AM"],
+    ["item-att-place-3-order-2", "02:30 PM"], ["item-att-place-4-order-3", "05:00 PM"],
+  ]);
+  assert.deepEqual({ places, arrival, departure }, before);
+});
+
+test("empty multi-day plans preserve cultural fillers and optional-ferry defaults", () => {
+  const plan = generateItinerary({ numDays: 3, chosenAttractions: [], itineraryId: "empty" });
+  assert.deepEqual(plan.map(day => day.items.map(item => item.id)), [
+    ["item-checkin-empty-2", "item-sunset-empty-3"], ["item-eco-empty-2", "item-asi-empty-2-2"], ["item-souvenir-empty-4"],
+  ]);
+  assert.equal(plan[2].items[0].time, "09:00 AM");
+  assert.deepEqual(plan[1].items.map(item => item.time), ["09:30 AM", "03:00 PM"]);
+});

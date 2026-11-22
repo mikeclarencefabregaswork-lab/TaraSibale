@@ -1,3 +1,5 @@
+import { AuthField } from "./AuthField";
+import { useAuthForm } from "./useAuthForm";
 import { CloseButton } from "./CloseButton";
 import { SlidingPanel } from "./SlidingPanel";
 import { ModalDialog } from "./ModalDialog";
@@ -8,8 +10,6 @@ import {
   ArrowRight,
   CheckCircle2,
   Compass,
-  Eye,
-  EyeOff,
   HeartHandshake,
   Lock,
   LogIn,
@@ -20,8 +20,7 @@ import {
   User,
   UserPlus,
 } from "lucide-react";
-import React, { useId, useState } from "react";
-import { api, errorText } from "../api";
+import React from "react";
 import { UserProfile } from "../types";
 
 interface AuthModalProps {
@@ -42,89 +41,22 @@ function AuthModalContent({
   isDarkMode,
   initialMode = "login",
   onLoginSuccess,
-}: AuthModalProps) {
-  const [mode, setMode] = useState<"login" | "signup">(initialMode);
-  const formId = useId();
-  const [showPassword, setShowPassword] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-
-  // Form states - Login
-  const [loginEmail, setLoginEmail] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
-  const [rememberMe, setRememberMe] = useState(true);
-
-  // Form states - Sign Up
-  const [fullName, setFullName] = useState("");
-  const [signupEmail, setSignupEmail] = useState("");
-  const [signupPassword, setSignupPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [role, setRole] = useState<"traveler" | "resident" | "guide" | "host">(
-    "traveler",
-  );
-  const [agreedPledge, setAgreedPledge] = useState(true);
+}: AuthModalProps): React.JSX.Element | null {
+  const {
+    mode, setMode,
+    formId, showPassword, setShowPassword,
+    errorMessage, setErrorMessage, successMessage, setSuccessMessage, isLoading,
+    loginEmail, setLoginEmail, loginPassword, setLoginPassword, rememberMe, setRememberMe,
+    fullName, setFullName, signupEmail, setSignupEmail, signupPassword, setSignupPassword,
+    confirmPassword, setConfirmPassword, role, setRole, agreedPledge, setAgreedPledge,
+    handleLogin, handleSignUp,
+  } = useAuthForm(initialMode, (user) => {
+    onLoginSuccess(user);
+    onClose();
+  });
 
   if (!isOpen) return null;
   if (PORTFOLIO_MODE) return <PortfolioCollectionNotice onContinue={onClose} onClose={onClose} />;
-
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setIsLoading(true);
-    try {
-      const user = await api<UserProfile>("/api/auth/login", {
-        email: loginEmail.trim(),
-        password: loginPassword,
-        rememberMe,
-      });
-      setLoginPassword("");
-      setSignupPassword("");
-      setConfirmPassword("");
-      onLoginSuccess(user);
-      onClose();
-    } catch (error) {
-      setErrorMessage(errorText(error));
-    } finally {
-      setIsLoading(false);
-    }
-  };
-  const handleSignUp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    if (signupPassword.length < 8) {
-      setErrorMessage("Password must be at least 8 characters.");
-      return;
-    }
-    if (signupPassword !== confirmPassword) {
-      setErrorMessage("Passwords do not match.");
-      return;
-    }
-    if (!agreedPledge) {
-      setErrorMessage("Please accept the tourism guidelines.");
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const user = await api<UserProfile>("/api/auth/signup", {
-        name: fullName.trim(),
-        email: signupEmail.trim(),
-        password: signupPassword,
-        role,
-      });
-      setLoginPassword("");
-      setSignupPassword("");
-      setConfirmPassword("");
-      onLoginSuccess(user);
-      onClose();
-    } catch (error) {
-      setErrorMessage(errorText(error));
-    } finally {
-      setIsLoading(false);
-    }
-  };
 
   return (
     <div className="flex items-center justify-center">
@@ -221,73 +153,15 @@ function AuthModalContent({
           {/* LOGIN FORM */}
           {mode === "login" && (
             <form onSubmit={handleLogin} className="space-y-3.5">
-              <div>
-                <label htmlFor={`${formId}-loginEmail`} className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Email Address
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    id={`${formId}-loginEmail`} name="loginEmail" autoComplete="username"
-                    type="email"
-                    value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
-                    placeholder="name@example.com"
-                    required
-                    className={`w-full pl-10 pr-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium border transition-colors focus:outline-none focus:border-teal-500 ${
-                      isDarkMode
-                        ? "bg-white/5 border-slate-700 text-white placeholder:text-slate-500"
-                        : "bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400"
-                    }`}
-                  />
-                </div>
-              </div>
+              <AuthField id={`${formId}-loginEmail`} name="loginEmail" label="Email Address"
+                type="email" autoComplete="username" value={loginEmail} onChange={setLoginEmail}
+                placeholder="name@example.com" icon={Mail} isDarkMode={isDarkMode} compact />
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label htmlFor={`${formId}-loginPassword`} className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    Password
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setErrorMessage(
-                        "Password recovery is not configured. Contact the site administrator for account assistance.",
-                      )
-                    }
-                    className="text-[11px] text-teal-600 dark:text-teal-400 font-semibold hover:underline">
-                    Forgot password?
-                  </button>
-                </div>
-                <div className="relative">
-                  <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    id={`${formId}-loginPassword`} name="loginPassword" autoComplete="current-password"
-                    type={showPassword ? "text" : "password"}
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    required
-                    className={`w-full pl-10 pr-10 py-2.5 rounded-xl text-xs sm:text-sm font-medium border transition-colors focus:outline-none focus:border-teal-500 ${
-                      isDarkMode
-                        ? "bg-white/5 border-slate-700 text-white placeholder:text-slate-500"
-                        : "bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400"
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    aria-pressed={showPassword}
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
-                    {showPassword ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
+              <AuthField id={`${formId}-loginPassword`} name="loginPassword" label="Password"
+                type={showPassword ? "text" : "password"} autoComplete="current-password" value={loginPassword} onChange={setLoginPassword}
+                placeholder="••••••••••••" icon={Lock} isDarkMode={isDarkMode} compact
+                showPassword={showPassword} onTogglePassword={() => setShowPassword(!showPassword)}
+                onForgotPassword={() => setErrorMessage("Password recovery is not configured. Contact the site administrator for account assistance.")} />
 
               <div className="flex items-center justify-between pt-1">
                 <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none">
@@ -341,49 +215,13 @@ function AuthModalContent({
           {/* SIGN UP FORM */}
           {mode === "signup" && (
             <form onSubmit={handleSignUp} className="space-y-3.5">
-              <div>
-                <label htmlFor={`${formId}-fullName`} className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Full Name
-                </label>
-                <div className="relative">
-                  <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    id={`${formId}-fullName`} name="fullName" autoComplete="name"
-                    type="text"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="e.g. Maria Santos"
-                    required
-                    className={`w-full pl-10 pr-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium border transition-colors focus:outline-none focus:border-teal-500 ${
-                      isDarkMode
-                        ? "bg-white/5 border-slate-700 text-white placeholder:text-slate-500"
-                        : "bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400"
-                    }`}
-                  />
-                </div>
-              </div>
+              <AuthField id={`${formId}-fullName`} name="fullName" label="Full Name"
+                type="text" autoComplete="name" value={fullName} onChange={setFullName}
+                placeholder="e.g. Maria Santos" icon={User} isDarkMode={isDarkMode} compact />
 
-              <div>
-                <label htmlFor={`${formId}-signupEmail`} className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Email Address
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    id={`${formId}-signupEmail`} name="signupEmail" autoComplete="email"
-                    type="email"
-                    value={signupEmail}
-                    onChange={(e) => setSignupEmail(e.target.value)}
-                    placeholder="maria@example.com"
-                    required
-                    className={`w-full pl-10 pr-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium border transition-colors focus:outline-none focus:border-teal-500 ${
-                      isDarkMode
-                        ? "bg-white/5 border-slate-700 text-white placeholder:text-slate-500"
-                        : "bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400"
-                    }`}
-                  />
-                </div>
-              </div>
+              <AuthField id={`${formId}-signupEmail`} name="signupEmail" label="Email Address"
+                type="email" autoComplete="email" value={signupEmail} onChange={setSignupEmail}
+                placeholder="maria@example.com" icon={Mail} isDarkMode={isDarkMode} compact />
 
               {/* Role / Traveler Type */}
               <div>
@@ -441,49 +279,13 @@ function AuthModalContent({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor={`${formId}-signupPassword`} className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Password
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                    id={`${formId}-signupPassword`} name="signupPassword" autoComplete="new-password"
-                      type={showPassword ? "text" : "password"}
-                      value={signupPassword}
-                      onChange={(e) => setSignupPassword(e.target.value)}
-                      placeholder="Min. 8 chars"
-                      required
-                      className={`w-full pl-10 pr-3 py-2.5 rounded-xl text-xs font-medium border transition-colors focus:outline-none focus:border-teal-500 ${
-                        isDarkMode
-                          ? "bg-white/5 border-slate-700 text-white placeholder:text-slate-500"
-                          : "bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400"
-                      }`}
-                    />
-                  </div>
-                </div>
+                <AuthField id={`${formId}-signupPassword`} name="signupPassword" label="Password"
+                type={showPassword ? "text" : "password"} autoComplete="new-password" value={signupPassword} onChange={setSignupPassword}
+                placeholder="Min. 8 chars" icon={Lock} isDarkMode={isDarkMode} compact narrow />
 
-                <div>
-                  <label htmlFor={`${formId}-confirmPassword`} className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Confirm Password
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                    id={`${formId}-confirmPassword`} name="confirmPassword" autoComplete="new-password"
-                      type={showPassword ? "text" : "password"}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Repeat password"
-                      required
-                      className={`w-full pl-10 pr-3 py-2.5 rounded-xl text-xs font-medium border transition-colors focus:outline-none focus:border-teal-500 ${
-                        isDarkMode
-                          ? "bg-white/5 border-slate-700 text-white placeholder:text-slate-500"
-                          : "bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400"
-                      }`}
-                    />
-                  </div>
-                </div>
+                <AuthField id={`${formId}-confirmPassword`} name="confirmPassword" label="Confirm Password"
+                type={showPassword ? "text" : "password"} autoComplete="new-password" value={confirmPassword} onChange={setConfirmPassword}
+                placeholder="Repeat password" icon={Lock} isDarkMode={isDarkMode} compact narrow />
               </div>
 
               <div className="pt-1">

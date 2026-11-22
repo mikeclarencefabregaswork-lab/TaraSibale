@@ -19,9 +19,10 @@ function clockTime(minutes: number): string {
   return `${String(hour % 12 || 12).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")} ${hour >= 12 ? "PM" : "AM"}`;
 }
 
-export function generateItinerary({ numDays, chosenAttractions, arrivalFerry, departureFerry, itineraryId }: GenerateOptions): ItineraryDay[] {
-  let dayTripVisitFits = false;
-  if (numDays === 1) {
+interface GenerationContext extends GenerateOptions { attractionPool: Attraction[]; dayTripVisitFits: boolean; }
+
+function validateDayTrip(arrivalFerry: FerryRoute | undefined, departureFerry: FerryRoute | undefined): boolean {
+
     const inboundDeparture = ferryTimeMinutes(arrivalFerry?.departureTime);
     const inboundArrival = ferryTimeMinutes(arrivalFerry?.arrivalTime);
     const outboundDeparture = ferryTimeMinutes(departureFerry?.departureTime);
@@ -34,36 +35,37 @@ export function generateItinerary({ numDays, chosenAttractions, arrivalFerry, de
     ) {
       throw new Error("Choose valid same-day ferries with a return at least 30 minutes after island arrival, or select a multi-day trip. Check the ferry times with the operator.");
     }
-    dayTripVisitFits = inboundArrival + 120 + 30 <= outboundDeparture;
-  }
+    return inboundArrival + 120 + 30 <= outboundDeparture;
+  
+}
 
-  const generatedDays: ItineraryDay[] = [];
-  const attractionPool = [...chosenAttractions];
+function createAttractionItem(attraction: Attraction, itineraryId: string, time: string, suffix = ""): ItineraryItem {
+  return {
+    id: `item-att-${attraction.id}-${itineraryId}${suffix}`, title: attraction.name, category: attraction.category, time, duration: "2 hours",
+    location: attraction.locationName, notes: attraction.description, image: attraction.image, attractionId: attraction.id, cost: attraction.entryFee, badge: attraction.category.toUpperCase(),
+  };
+}
 
-  // Time slots helper
-  const sunsetSlot = "05:30 PM";
+const FERRY_ITEM_DETAILS = {
+  arrival: { prefix: "arr", suffix: "1", verb: "Arrive", time: "08:30 AM", duration: "1 hr 45 min crossing", notes: "Boarding at port terminal. Keep ticket and ID ready.", badge: "Sea Crossing" },
+  departure: { prefix: "dep", suffix: "5", verb: "Depart", time: "11:00 AM", duration: "Sea voyage home", notes: "Arrive at Concepcion Port 30 minutes before departure.", badge: "Departure" },
+};
 
-  for (let dayIdx = 1; dayIdx <= numDays; dayIdx++) {
-    const dayItems: ItineraryItem[] = [];
+function createFerryItem(ferry: FerryRoute, itineraryId: string, kind: keyof typeof FERRY_ITEM_DETAILS): ItineraryItem {
+  const details = FERRY_ITEM_DETAILS[kind];
+  return {
+    id: `item-${details.prefix}-${itineraryId}-${details.suffix}`, title: `${details.verb} via ${ferry.boatName}`, category: "ferry",
+    time: ferry.departureTime || details.time, duration: details.duration, location: ferry.origin + " ➔ " + ferry.destination,
+    notes: ferry.notes || details.notes, isFerry: true, ferryId: ferry.id, badge: details.badge, cost: ferry.fare,
+  };
+}
 
-    if (dayIdx === 1) {
+function buildArrivalDay({ numDays, arrivalFerry, itineraryId, attractionPool, dayTripVisitFits }: GenerationContext): ItineraryItem[] {
+  const dayItems: ItineraryItem[] = [];
+
       // Day 1: Arrival & Orientation
       if (arrivalFerry) {
-        dayItems.push({
-          id: `item-arr-${itineraryId}-1`,
-          title: `Arrive via ${arrivalFerry.boatName}`,
-          category: "ferry",
-          time: arrivalFerry.departureTime || "08:30 AM",
-          duration: "1 hr 45 min crossing",
-          location: arrivalFerry.origin + " ➔ " + arrivalFerry.destination,
-          notes:
-            arrivalFerry.notes ||
-            "Boarding at port terminal. Keep ticket and ID ready.",
-          isFerry: true,
-          ferryId: arrivalFerry.id,
-          badge: "Sea Crossing",
-          cost: arrivalFerry.fare,
-        });
+        dayItems.push(createFerryItem(arrivalFerry, itineraryId, "arrival"));
       }
 
       if (numDays > 1) {
@@ -84,19 +86,7 @@ export function generateItinerary({ numDays, chosenAttractions, arrivalFerry, de
       // Day trips need a full visit plus the return ferry boarding buffer.
       if (attractionPool.length > 0 && (numDays > 1 || dayTripVisitFits)) {
         const item1 = attractionPool.shift()!;
-        dayItems.push({
-          id: `item-att-${item1.id}-${itineraryId}`,
-          title: item1.name,
-          category: item1.category,
-          time: numDays === 1 ? arrivalFerry!.arrivalTime : "02:00 PM",
-          duration: "2 hours",
-          location: item1.locationName,
-          notes: item1.description,
-          image: item1.image,
-          attractionId: item1.id,
-          cost: item1.entryFee,
-          badge: item1.category.toUpperCase(),
-        });
+        dayItems.push(createAttractionItem(item1, itineraryId, numDays === 1 ? arrivalFerry!.arrivalTime : "02:00 PM"));
       }
 
       if (numDays > 1) {
@@ -105,7 +95,7 @@ export function generateItinerary({ numDays, chosenAttractions, arrivalFerry, de
           id: `item-sunset-${itineraryId}-3`,
           title: "Sunset at Poblacion Baywalk & Fresh Seafood Dinner",
           category: "culture",
-          time: sunsetSlot,
+          time: "05:30 PM",
           duration: "1.5 hours",
           location: "Brgy. Poblacion Bayfront",
           notes:
@@ -113,7 +103,30 @@ export function generateItinerary({ numDays, chosenAttractions, arrivalFerry, de
           badge: "Relaxation",
         });
       }
-    } else if (dayIdx === numDays) {
+    
+  return dayItems;
+}
+
+function createCheckoutItem(itineraryId: string, checkoutMinutes: number, marketFits: boolean): ItineraryItem {
+  const details = marketFits ? {
+    title: "Local Market Souvenirs & Homestay Check-Out",
+    duration: "1 hour",
+    location: "Public Market & Town Plaza",
+    notes: "Buy dried fish (tuyo), woven pandan mats, and pack travel bags.",
+    badge: "Shopping",
+  } : {
+    title: "Homestay Check-Out & Port Boarding",
+    duration: "30 minutes",
+    location: "Homestay & Concepcion Port",
+    notes: "Check out and reach the port at least 30 minutes before departure.",
+    badge: "Check-Out",
+  };
+  return { id: `item-souvenir-${itineraryId}-4`, category: "culture", time: clockTime(checkoutMinutes), ...details };
+}
+
+function buildDepartureDay({ departureFerry, itineraryId, attractionPool }: GenerationContext): ItineraryItem[] {
+  const dayItems: ItineraryItem[] = [];
+
       // Keep sightseeing and checkout ahead of the return ferry boarding window.
       const departureMinutes = ferryTimeMinutes(departureFerry?.departureTime) ?? 660;
       const marketFits = departureMinutes >= 630; // 09:00 + one hour + boarding.
@@ -123,53 +136,24 @@ export function generateItinerary({ numDays, chosenAttractions, arrivalFerry, de
       const checkoutMinutes = marketFits ? 540 : departureMinutes - 60;
       if (attractionPool.length > 0 && 390 + 120 <= checkoutMinutes) {
         const morningAttraction = attractionPool.shift()!;
-        dayItems.push({
-          id: `item-att-${morningAttraction.id}-${itineraryId}`,
-          title: morningAttraction.name,
-          category: morningAttraction.category,
-          time: "06:30 AM",
-          duration: "2 hours",
-          location: morningAttraction.locationName,
-          notes: morningAttraction.description,
-          image: morningAttraction.image,
-          attractionId: morningAttraction.id,
-          cost: morningAttraction.entryFee,
-          badge: morningAttraction.category.toUpperCase(),
-        });
+        dayItems.push(createAttractionItem(morningAttraction, itineraryId, "06:30 AM"));
       }
 
-      dayItems.push({
-        id: `item-souvenir-${itineraryId}-4`,
-        title: marketFits ? "Local Market Souvenirs & Homestay Check-Out" : "Homestay Check-Out & Port Boarding",
-        category: "culture",
-        time: clockTime(checkoutMinutes),
-        duration: marketFits ? "1 hour" : "30 minutes",
-        location: marketFits ? "Public Market & Town Plaza" : "Homestay & Concepcion Port",
-        notes: marketFits
-          ? "Buy dried fish (tuyo), woven pandan mats, and pack travel bags."
-          : "Check out and reach the port at least 30 minutes before departure.",
-        badge: marketFits ? "Shopping" : "Check-Out",
-      });
-    } else {
+      dayItems.push(createCheckoutItem(itineraryId, checkoutMinutes, marketFits));
+    
+  return dayItems;
+}
+
+function buildExplorationDay({ itineraryId, attractionPool }: GenerationContext, dayIdx: number): ItineraryItem[] {
+  const dayItems: ItineraryItem[] = [];
+
       // Middle Day (Day 2 or Day 3): Full exploration day
       let slotCounter = 0;
       const slots = ["08:00 AM", "11:00 AM", "02:30 PM", "05:00 PM"];
 
       while (attractionPool.length > 0 && slotCounter < slots.length) {
         const att = attractionPool.shift()!;
-        dayItems.push({
-          id: `item-att-${att.id}-${itineraryId}-${slotCounter}`,
-          title: att.name,
-          category: att.category,
-          time: slots[slotCounter],
-          duration: "2 hours",
-          location: att.locationName,
-          notes: att.description,
-          image: att.image,
-          attractionId: att.id,
-          cost: att.entryFee,
-          badge: att.category.toUpperCase(),
-        });
+        dayItems.push(createAttractionItem(att, itineraryId, slots[slotCounter], `-${slotCounter}`));
         slotCounter++;
       }
 
@@ -199,45 +183,32 @@ export function generateItinerary({ numDays, chosenAttractions, arrivalFerry, de
           badge: "Culture",
         });
       }
-    }
-
-    if (dayIdx === numDays) {
-      if (departureFerry) {
-        dayItems.push({
-          id: `item-dep-${itineraryId}-5`,
-          title: `Depart via ${departureFerry.boatName}`,
-          category: "ferry",
-          time: departureFerry.departureTime || "11:00 AM",
-          duration: "Sea voyage home",
-          location:
-            departureFerry.origin + " ➔ " + departureFerry.destination,
-          notes:
-            departureFerry.notes ||
-            "Arrive at Concepcion Port 30 minutes before departure.",
-          isFerry: true,
-          ferryId: departureFerry.id,
-          badge: "Departure",
-          cost: departureFerry.fare,
-        });
-      }
-    }
-
-    generatedDays.push({
-      dayNumber: dayIdx,
-      title:
-        numDays === 1
-          ? "Day 1: Island Day Trip & Farewell Voyage"
-          : dayIdx === 1
-            ? "Day 1: Island Arrival & Warm Welcome"
-            : dayIdx === numDays
-              ? `Day ${dayIdx}: Morning Splendor & Farewell Voyage`
-              : `Day ${dayIdx}: Deep Coast & Highland Exploration`,
-      items: dayItems,
-    });
-  }
-
-  return generatedDays;
+    
+  return dayItems;
 }
+
+function itineraryDayTitle(day: number, numDays: number): string {
+  if (numDays === 1) return "Day 1: Island Day Trip & Farewell Voyage";
+  if (day === 1) return "Day 1: Island Arrival & Warm Welcome";
+  if (day === numDays) return `Day ${day}: Morning Splendor & Farewell Voyage`;
+  return `Day ${day}: Deep Coast & Highland Exploration`;
+}
+
+export function generateItinerary(options: GenerateOptions): ItineraryDay[] {
+  const { numDays, arrivalFerry, departureFerry, itineraryId } = options;
+  const context: GenerationContext = { ...options, attractionPool: [...options.chosenAttractions], dayTripVisitFits: numDays === 1 ? validateDayTrip(arrivalFerry, departureFerry) : false };
+  const days: ItineraryDay[] = [];
+  for (let day = 1; day <= numDays; day++) {
+    let items: ItineraryItem[];
+    if (day === 1) items = buildArrivalDay(context);
+    else if (day === numDays) items = buildDepartureDay(context);
+    else items = buildExplorationDay(context, day);
+    if (day === numDays && departureFerry) items.push(createFerryItem(departureFerry, itineraryId, "departure"));
+    days.push({ dayNumber: day, title: itineraryDayTitle(day, numDays), items });
+  }
+  return days;
+}
+
 
 export function moveItineraryItem(prevDays: ItineraryDay[], sourceDayNum: number, itemId: string, targetDayNumber: number, targetIndex: number): ItineraryDay[] {
   // Find source item

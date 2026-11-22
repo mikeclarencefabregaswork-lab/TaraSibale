@@ -1,3 +1,7 @@
+import { MobileTrailDossier } from "./map/MobileTrailDossier";
+import { DesktopTrailDossier } from "./map/DesktopTrailDossier";
+import { MapDistanceCalculator } from "./map/MapDistanceCalculator";
+
 import { CloseButton } from "./CloseButton";
 import { GoogleSatelliteViewer } from "./GoogleSatelliteViewer";
 import { AnimatedSurface, SurfacePresence } from "./SurfacePresence";
@@ -12,17 +16,11 @@ const escapeHtml = (value: unknown) =>
   );
 import L from "leaflet";
 import {
-  Activity,
-  AlertTriangle,
   Check,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
-  ChevronUp,
-  Clock,
   Crosshair,
   Download,
-  Droplets,
   Eye,
   EyeOff,
   Footprints,
@@ -30,16 +28,8 @@ import {
   MapPin,
   Maximize2,
   Minimize2,
-  Mountain,
-  Navigation,
-  Pause,
-  Play,
-  RotateCcw,
   Search,
-  ShieldCheck,
-  Signal,
   Sparkles,
-  TrendingUp,
 } from "lucide-react";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -906,6 +896,11 @@ const TrailsMap: React.FC<InteractiveMapProps & { isVisible: boolean }> = ({
     }
   }, [isSimulatingTrek, simulationProgress, selectedTrail]);
 
+  const handleSelectWaypoint = (waypoint: TrailWaypoint) => {
+    setSelectedWaypoint(waypoint);
+    mapInstanceRef.current?.flyTo([waypoint.lat, waypoint.lng], 16, { duration: 0.8 });
+  };
+
   // Offline Save Bundle
   const handleSaveOfflineMap = () => {
     if (PORTFOLIO_MODE) { showToast("Offline map downloads are disabled in this mode."); return; }
@@ -1579,296 +1574,21 @@ const TrailsMap: React.FC<InteractiveMapProps & { isVisible: boolean }> = ({
 
           {/* Mobile Collapsible / Swipeable Bottom Sheet for Active Trail Dossier */}
           <SurfacePresence>{selectedTrail && !isFullscreen && (
-            <AnimatedSurface
-              className={`lg:hidden absolute bottom-0 left-0 right-0 z-30 transition-all duration-300 ease-in-out ${
-                isMobileSheetExpanded
-                  ? "h-[76dvh] max-h-[620px] shadow-[0_-16px_40px_rgba(0,0,0,0.8)]"
-                  : "h-[72px] shadow-[0_-4px_20px_rgba(0,0,0,0.5)]"
-              } rounded-t-3xl border-t border-white/20 bg-slate-950/95 backdrop-blur-2xl text-white flex flex-col pointer-events-auto`}>
-              {/* Drag Handle & Peek Header Bar */}
-              <button
-                type="button"
-                onClick={() => setIsMobileSheetExpanded(!isMobileSheetExpanded)}
-                className="w-full p-3 pb-2 cursor-pointer flex flex-col items-center select-none text-left bg-transparent border-none"
-                aria-label={
-                  isMobileSheetExpanded
-                    ? "Collapse trail sheet"
-                    : "Expand trail sheet"
-                }>
-                <div className="w-12 h-1.5 bg-slate-400/50 rounded-full mb-2" />
-                <div className="w-full flex items-center justify-between gap-2 px-1">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      data-difficulty={selectedTrail.difficulty}
-                      className="trail-difficulty-badge px-2 py-0.5 rounded-full uppercase shrink-0">
-                      {selectedTrail.difficulty}
-                    </span>
-                    <span className="text-xs font-bold text-white truncate">
-                      {selectedTrail.name}
-                    </span>
-                    <span className="text-[10px] text-teal-300 font-mono shrink-0">
-                      {selectedTrail.distanceKm} km
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0 text-teal-400 text-[10px] font-bold">
-                    <span>
-                      {isMobileSheetExpanded
-                        ? "Minimize"
-                        : "Elevation & Waypoints"}
-                    </span>
-                    {isMobileSheetExpanded ? (
-                      <ChevronDown className="w-4 h-4" />
-                    ) : (
-                      <ChevronUp className="w-4 h-4" />
-                    )}
-                  </div>
-                </div>
-              </button>
-
-              {/* Scrollable Expanded Trail Dossier Content */}
-              {isMobileSheetExpanded && (
-                <div className="flex-1 overflow-y-auto p-4 pt-1 space-y-4 custom-scrollbar pb-6">
-                  {/* Photo & Badges */}
-                  <div className="relative h-40 rounded-2xl overflow-hidden shadow-inner">
-                    <img
-                      src={selectedTrail.image}
-                      alt={selectedTrail.name}
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-black/20 to-transparent" />
-                    <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between text-white text-[11px] font-bold">
-                      <span className="flex items-center gap-1 bg-slate-950/80 backdrop-blur-md px-2 py-0.5 rounded-full border border-white/10">
-                        <TrendingUp className="w-3 h-3 text-teal-400" />
-                        {selectedTrail.distanceKm} km
-                      </span>
-                      <span className="flex items-center gap-1 bg-slate-950/80 backdrop-blur-md px-2 py-0.5 rounded-full border border-white/10">
-                        <Mountain className="w-3 h-3 text-amber-400" />
-                        Peak {selectedTrail.peakElevationMeters}m
-                      </span>
-                      <span className="flex items-center gap-1 bg-slate-950/80 backdrop-blur-md px-2 py-0.5 rounded-full border border-white/10">
-                        <Clock className="w-3 h-3 text-cyan-400" />
-                        {selectedTrail.estimatedDuration}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Title & Barangay Location */}
-                  <div>
-                    <h3 className="text-base font-black leading-snug text-white">
-                      {selectedTrail.name}
-                    </h3>
-                    <div className="flex items-center gap-1.5 text-xs text-teal-400 font-semibold mt-1">
-                      <MapPin className="w-3.5 h-3.5 shrink-0" />
-                      <span>{selectedTrail.barangay}</span>
-                    </div>
-                    <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
-                      {selectedTrail.description}
-                    </p>
-                  </div>
-
-                  {/* Elevation Profile Visualization */}
-                  <div className="p-3.5 rounded-2xl border bg-slate-900/80 border-white/10">
-                    <div className="flex items-center justify-between text-xs font-bold mb-2">
-                      <span className="flex items-center gap-1.5 text-slate-300">
-                        <Activity className="w-3.5 h-3.5 text-teal-400" />
-                        Elevation Profile
-                      </span>
-                      <span className="text-[11px] text-teal-400">
-                        Peak: {selectedTrail.peakElevationMeters}m MASL
-                      </span>
-                    </div>
-
-                    <div className="h-14 w-full">
-                      <svg viewBox="0 0 300 70" className="w-full h-full">
-                        <line
-                          x1="0"
-                          y1="15"
-                          x2="300"
-                          y2="15"
-                          stroke="rgba(255,255,255,0.06)"
-                          strokeDasharray="3,3"
-                        />
-                        <line
-                          x1="0"
-                          y1="40"
-                          x2="300"
-                          y2="40"
-                          stroke="rgba(255,255,255,0.06)"
-                          strokeDasharray="3,3"
-                        />
-                        <path
-                          d={`M 0 65 ${selectedTrail.elevationProfile
-                            .map((pt) => {
-                              const x =
-                                (pt.distanceKm / selectedTrail.distanceKm) *
-                                300;
-                              const y =
-                                65 -
-                                (pt.elevationMeters /
-                                  selectedTrail.peakElevationMeters) *
-                                  50;
-                              return `L ${x} ${y}`;
-                            })
-                            .join(" ")} L 300 65 Z`}
-                          fill="rgba(46,196,182, 0.25)"
-                        />
-                        <path
-                          d={`M 0 65 ${selectedTrail.elevationProfile
-                            .map((pt) => {
-                              const x =
-                                (pt.distanceKm / selectedTrail.distanceKm) *
-                                300;
-                              const y =
-                                65 -
-                                (pt.elevationMeters /
-                                  selectedTrail.peakElevationMeters) *
-                                  50;
-                              return `L ${x} ${y}`;
-                            })
-                            .join(" ")}`}
-                          fill="none"
-                          stroke="#2ec4b6"
-                          strokeWidth="2.5"
-                        />
-                        {selectedTrail.elevationProfile.map((pt, i) => {
-                          const x =
-                            (pt.distanceKm / selectedTrail.distanceKm) * 300;
-                          const y =
-                            65 -
-                            (pt.elevationMeters /
-                              selectedTrail.peakElevationMeters) *
-                              50;
-                          return (
-                            <g key={i}>
-                              <circle
-                                cx={x}
-                                cy={y}
-                                r="3"
-                                fill="#ffffff"
-                                stroke="#073b4c"
-                                strokeWidth="1.5"
-                              />
-                              {pt.label && (
-                                <text
-                                  x={x}
-                                  y={y - 6}
-                                  fill="#7da3af"
-                                  fontSize="7"
-                                  textAnchor="middle"
-                                  fontWeight="bold">
-                                  {pt.elevationMeters}m
-                                </text>
-                              )}
-                            </g>
-                          );
-                        })}
-                      </svg>
-                    </div>
-                  </div>
-
-                  {/* Simulation Player */}
-                  <div className="p-3.5 rounded-2xl border bg-slate-900/80 border-teal-500/30 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-teal-200 flex items-center gap-1.5">
-                        <Footprints className="w-4 h-4 text-teal-400" />
-                        Trail Animation
-                      </span>
-                      <span className="text-[11px] font-mono text-teal-300">
-                        {simulatedDistance} / {selectedTrail.distanceKm} km (
-                        {simulationProgress}%)
-                      </span>
-                    </div>
-                    <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-teal-500 to-emerald-400 transition-all duration-300"
-                        style={{ width: `${simulationProgress}%` }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-300 pt-1">
-                      <span>
-                        Altitude:{" "}
-                        <strong className="text-teal-300">
-                          {simulatedAltitude}m
-                        </strong>
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => setIsSimulatingTrek(!isSimulatingTrek)}
-                          className="min-h-[40px] px-3 py-1 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs flex items-center gap-1 shadow-sm cursor-pointer transition-all">
-                          {isSimulatingTrek ? (
-                            <Pause className="w-3 h-3" />
-                          ) : (
-                            <Play className="w-3 h-3" />
-                          )}
-                          <span>{isSimulatingTrek ? "Pause" : "Simulate"}</span>
-                        </button>
-                        <button
-                          onClick={() => {
-                            setIsSimulatingTrek(false);
-                            setSimulationProgress(0);
-                          }}
-                          className="min-h-[40px] min-w-[40px] flex items-center justify-center p-1 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer"
-                          title="Reset Trek">
-                          <RotateCcw className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Waypoints List */}
-                  <div className="space-y-1.5">
-                    <span className="text-xs font-extrabold uppercase tracking-wider text-slate-400 block">
-                      Trail Checkpoints ({selectedTrail.waypoints.length}):
-                    </span>
-                    <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1 custom-scrollbar">
-                      {selectedTrail.waypoints.map((wp, idx) => (
-                        <div
-                          key={wp.id}
-                          onClick={() => {
-                            setSelectedWaypoint(wp);
-                            if (mapInstanceRef.current) {
-                              mapInstanceRef.current.flyTo(
-                                [wp.lat, wp.lng],
-                                16,
-                                { duration: 0.8 },
-                              );
-                            }
-                          }}
-                          className={`p-2 rounded-xl border text-xs transition-all cursor-pointer ${
-                            selectedWaypoint?.id === wp.id
-                              ? "bg-teal-500/20 border-teal-500 text-white ring-1 ring-teal-500"
-                              : "bg-slate-900/60 border-white/5 hover:bg-white/5 text-slate-200"
-                          }`}>
-                          <div className="flex items-center justify-between font-bold">
-                            <span className="flex items-center gap-1.5">
-                              <span className="w-4 h-4 rounded-full bg-teal-500/20 text-teal-300 text-[10px] flex items-center justify-center font-black">
-                                {idx + 1}
-                              </span>
-                              {wp.name}
-                            </span>
-                            <span className="text-[10px] font-mono text-teal-400">
-                              {wp.elevationMeters}m
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Actions */}
-                  <div className="pt-1 pb-4">
-                    <button
-                      disabled={PORTFOLIO_MODE}
-                      title="Route data is unverified. Confirm conditions locally."
-                      onClick={() => handleExportTrailGPX(selectedTrail)}
-                      className="min-h-[44px] py-2 px-3 rounded-xl bg-slate-900 text-teal-300 border border-teal-500/40 hover:bg-slate-800 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all">
-                      <Download className="w-3.5 h-3.5" />
-                      <span>{PORTFOLIO_MODE ? "GPX Unavailable" : "Download GPX"}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </AnimatedSurface>
+            <MobileTrailDossier
+              isMobileSheetExpanded={isMobileSheetExpanded}
+              setIsMobileSheetExpanded={setIsMobileSheetExpanded}
+              selectedTrail={selectedTrail}
+              simulationProgress={simulationProgress}
+              simulatedDistance={simulatedDistance}
+              simulatedAltitude={simulatedAltitude}
+              isSimulatingTrek={isSimulatingTrek}
+              setIsSimulatingTrek={setIsSimulatingTrek}
+              setSimulationProgress={setSimulationProgress}
+              isDarkMode={isDarkMode}
+              selectedWaypoint={selectedWaypoint}
+              handleSelectWaypoint={handleSelectWaypoint}
+              handleExportTrailGPX={handleExportTrailGPX}
+            />
           )}</SurfacePresence>
 
         </div>
@@ -1882,419 +1602,24 @@ const TrailsMap: React.FC<InteractiveMapProps & { isVisible: boolean }> = ({
             className="hidden lg:block lg:max-h-[740px] lg:overflow-y-auto lg:overscroll-contain space-y-6 custom-scrollbar">
             {/* Active Trail Dossier Card */}
             {selectedTrail && (
-              <div
-                className={`p-6 rounded-3xl border space-y-4 backdrop-blur-xl transition-all shadow-lg ${
-                  isDarkMode
-                    ? "bg-[#061e2c]/90 border-white/20 text-slate-100"
-                    : "bg-white/95 border-slate-200 text-slate-900 shadow-md"
-                }`}>
-                {/* Card Header & Photo */}
-                <div className="relative h-48 rounded-2xl overflow-hidden shadow-inner">
-                  <img
-                    src={selectedTrail.image}
-                    alt={selectedTrail.name}
-                    className="w-full h-full object-cover hover:scale-105 transition-transform duration-500"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-black/20 to-transparent" />
-
-                  {/* Badges */}
-                  <div className="absolute top-3 left-3 flex items-center gap-2">
-                    <span
-                      data-difficulty={selectedTrail.difficulty}
-                      className="trail-difficulty-badge px-2.5 py-1 rounded-full uppercase shadow-sm">
-                      {selectedTrail.difficulty} Trek
-                    </span>
-                    <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-950/80 text-white backdrop-blur-md border border-white/10">
-                      {selectedTrail.trailType}
-                    </span>
-                  </div>
-
-                  {/* Trail Key Metrics on Image */}
-                  <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-white text-xs font-bold">
-                    <span className="flex items-center gap-1 bg-slate-950/80 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/10">
-                      <TrendingUp className="w-3.5 h-3.5 text-teal-400" />
-                      {selectedTrail.distanceKm} km
-                    </span>
-                    <span className="flex items-center gap-1 bg-slate-950/80 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/10">
-                      <Mountain className="w-3.5 h-3.5 text-amber-400" />+
-                      {selectedTrail.elevationGainMeters}m / Peak{" "}
-                      {selectedTrail.peakElevationMeters}m
-                    </span>
-                    <span className="flex items-center gap-1 bg-slate-950/80 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/10">
-                      <Clock className="w-3.5 h-3.5 text-cyan-400" />
-                      {selectedTrail.estimatedDuration}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Title & Barangay Location */}
-                <div>
-                  <h3 className="text-lg font-black leading-snug text-slate-900 dark:text-white">
-                    {selectedTrail.name}
-                  </h3>
-                  <div className="flex items-center gap-1.5 text-xs text-teal-600 dark:text-teal-400 font-semibold mt-1">
-                    <MapPin className="w-3.5 h-3.5 shrink-0" />
-                    <span>{selectedTrail.barangay}</span>
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-2 leading-relaxed">
-                    {selectedTrail.description}
-                  </p>
-                </div>
-
-                {/* Elevation Profile Visualization */}
-                <div
-                  className={`p-4 rounded-2xl border ${
-                    isDarkMode
-                      ? "bg-slate-950/60 border-white/10"
-                      : "bg-slate-50 border-slate-200"
-                  }`}>
-                  <div className="flex items-center justify-between text-xs font-bold mb-2">
-                    <span className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
-                      <Activity className="w-3.5 h-3.5 text-teal-500" />
-                      Elevation Profile
-                    </span>
-                    <span className="text-[11px] text-teal-600 dark:text-teal-400">
-                      Peak: {selectedTrail.peakElevationMeters}m MASL
-                    </span>
-                  </div>
-
-                  {/* SVG Mini Sparkline Area Graph */}
-                  <div className="h-16 w-full">
-                    <svg viewBox="0 0 300 70" className="w-full h-full">
-                      <line
-                        x1="0"
-                        y1="15"
-                        x2="300"
-                        y2="15"
-                        stroke="rgba(255,255,255,0.06)"
-                        strokeDasharray="3,3"
-                      />
-                      <line
-                        x1="0"
-                        y1="40"
-                        x2="300"
-                        y2="40"
-                        stroke="rgba(255,255,255,0.06)"
-                        strokeDasharray="3,3"
-                      />
-
-                      <path
-                        d={`M 0 65 ${selectedTrail.elevationProfile
-                          .map((pt) => {
-                            const x =
-                              (pt.distanceKm / selectedTrail.distanceKm) * 300;
-                            const y =
-                              65 -
-                              (pt.elevationMeters /
-                                selectedTrail.peakElevationMeters) *
-                                50;
-                            return `L ${x} ${y}`;
-                          })
-                          .join(" ")} L 300 65 Z`}
-                        fill="rgba(46,196,182, 0.25)"
-                      />
-
-                      <path
-                        d={`M 0 65 ${selectedTrail.elevationProfile
-                          .map((pt) => {
-                            const x =
-                              (pt.distanceKm / selectedTrail.distanceKm) * 300;
-                            const y =
-                              65 -
-                              (pt.elevationMeters /
-                                selectedTrail.peakElevationMeters) *
-                                50;
-                            return `L ${x} ${y}`;
-                          })
-                          .join(" ")}`}
-                        fill="none"
-                        stroke="#2ec4b6"
-                        strokeWidth="2.5"
-                      />
-
-                      {selectedTrail.elevationProfile.map((pt, i) => {
-                        const x =
-                          (pt.distanceKm / selectedTrail.distanceKm) * 300;
-                        const y =
-                          65 -
-                          (pt.elevationMeters /
-                            selectedTrail.peakElevationMeters) *
-                            50;
-                        return (
-                          <g key={i}>
-                            <circle
-                              cx={x}
-                              cy={y}
-                              r="3"
-                              fill="#ffffff"
-                              stroke="#073b4c"
-                              strokeWidth="1.5"
-                            />
-                            {pt.label && (
-                              <text
-                                x={x}
-                                y={y - 6}
-                                fill="#7da3af"
-                                fontSize="7"
-                                textAnchor="middle"
-                                fontWeight="bold">
-                                {pt.elevationMeters}m
-                              </text>
-                            )}
-                          </g>
-                        );
-                      })}
-                    </svg>
-                  </div>
-                </div>
-
-                {/* Interactive Virtual Trek Simulation Player */}
-                <div
-                  className={`p-4 rounded-2xl border space-y-2.5 ${
-                    isDarkMode
-                      ? "bg-slate-950/70 border-teal-500/30"
-                      : "bg-teal-50/70 border-teal-200"
-                  }`}>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-teal-900 dark:text-teal-200 flex items-center gap-1.5">
-                      <Footprints className="w-4 h-4 text-teal-500" />
-                      Trail Animation
-                    </span>
-                    <span className="text-[11px] font-mono text-teal-700 dark:text-teal-300">
-                      {simulatedDistance} / {selectedTrail.distanceKm} km (
-                      {simulationProgress}%)
-                    </span>
-                  </div>
-
-                  {/* Progress bar */}
-                  <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-teal-500 to-emerald-400 transition-all duration-300"
-                      style={{ width: `${simulationProgress}%` }}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300 pt-1">
-                    <span>
-                      Current Alt:{" "}
-                      <strong className="text-teal-600 dark:text-teal-300">
-                        {simulatedAltitude}m
-                      </strong>
-                    </span>
-
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() => setIsSimulatingTrek(!isSimulatingTrek)}
-                        className="px-3 py-1 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs flex items-center gap-1 shadow-sm cursor-pointer transition-all">
-                        {isSimulatingTrek ? (
-                          <Pause className="w-3 h-3" />
-                        ) : (
-                          <Play className="w-3 h-3" />
-                        )}
-                        <span>
-                          {isSimulatingTrek ? "Pause" : "Simulate Walk"}
-                        </span>
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          setIsSimulatingTrek(false);
-                          setSimulationProgress(0);
-                        }}
-                        className="p-1 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 cursor-pointer"
-                        title="Reset Trek">
-                        <RotateCcw className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Waypoints Step-by-Step List */}
-                <div className="space-y-2">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
-                    Trail Waypoints & Checkpoints (
-                    {selectedTrail.waypoints.length}):
-                  </span>
-
-                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
-                    {selectedTrail.waypoints.map((wp, idx) => (
-                      <div
-                        key={wp.id}
-                        onClick={() => {
-                          setSelectedWaypoint(wp);
-                          if (mapInstanceRef.current) {
-                            mapInstanceRef.current.flyTo([wp.lat, wp.lng], 16, {
-                              duration: 0.8,
-                            });
-                          }
-                        }}
-                        className={`p-2.5 rounded-xl border text-xs transition-all cursor-pointer ${
-                          selectedWaypoint?.id === wp.id
-                            ? "bg-teal-500/20 border-teal-500/50 text-slate-900 dark:text-white ring-1 ring-teal-500"
-                            : isDarkMode
-                              ? "bg-slate-950/40 border-white/5 hover:bg-white/5"
-                              : "bg-slate-50 border-slate-200 hover:bg-slate-100"
-                        }`}>
-                        <div className="flex items-center justify-between font-bold">
-                          <span className="flex items-center gap-1.5">
-                            <span className="w-4 h-4 rounded-full bg-teal-500/20 text-teal-700 dark:text-teal-300 text-[10px] flex items-center justify-center font-black">
-                              {idx + 1}
-                            </span>
-                            {wp.name}
-                          </span>
-                          <span className="text-[10px] font-mono text-teal-600 dark:text-teal-400">
-                            {wp.elevationMeters}m
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-snug pl-5.5">
-                          {wp.description}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Safety & Logistics Info */}
-                <div
-                  className={`p-4 rounded-2xl border text-xs space-y-2 ${
-                    isDarkMode
-                      ? "bg-slate-950/50 border-white/10"
-                      : "bg-slate-50 border-slate-200"
-                  }`}>
-                  <div className="flex items-start gap-2 text-slate-700 dark:text-slate-300">
-                    <Signal className="w-4 h-4 text-cyan-500 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold">Cell Signal:</span>{" "}
-                      {selectedTrail.signalCoverage}
-                    </div>
-                  </div>
-
-                  <div className="flex items-start gap-2 text-slate-700 dark:text-slate-300">
-                    <Droplets className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold">Water Source:</span>{" "}
-                      {selectedTrail.waterAvailability}
-                    </div>
-                  </div>
-
-                  <div className="flex items-start gap-2 text-slate-700 dark:text-slate-300">
-                    <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold">Guide Recommendation:</span>{" "}
-                      {selectedTrail.recommendedGuide
-                        ? "Local Guide Required/Recommended"
-                        : "Self-guided allowed"}
-                    </div>
-                  </div>
-
-                  <div className="flex items-start gap-2 text-amber-700 dark:text-amber-300 bg-amber-500/10 p-2.5 rounded-xl border border-amber-500/20 mt-1">
-                    <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                    <p className="text-[11px] leading-tight">
-                      <strong>Advisory:</strong> {selectedTrail.safetyAdvisory}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Trail Actions */}
-                <div className="pt-2">
-                  <button
-                    disabled={PORTFOLIO_MODE}
-                    title="Route data is unverified. Confirm conditions locally."
-                    onClick={() => handleExportTrailGPX(selectedTrail)}
-                    className="py-2.5 px-3 rounded-xl bg-slate-900 text-teal-300 border border-teal-500/40 hover:bg-slate-800 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all">
-                    <Download className="w-3.5 h-3.5" />
-                    <span>{PORTFOLIO_MODE ? "GPX Unavailable" : "Download GPX"}</span>
-                  </button>
-                </div>
-              </div>
+              <DesktopTrailDossier
+                isDarkMode={isDarkMode}
+                selectedTrail={selectedTrail}
+                simulationProgress={simulationProgress}
+                simulatedDistance={simulatedDistance}
+                simulatedAltitude={simulatedAltitude}
+                isSimulatingTrek={isSimulatingTrek}
+                setIsSimulatingTrek={setIsSimulatingTrek}
+                setSimulationProgress={setSimulationProgress}
+                selectedWaypoint={selectedWaypoint}
+                handleSelectWaypoint={handleSelectWaypoint}
+                handleExportTrailGPX={handleExportTrailGPX}
+              />
             )}
 
             {/* Distance & Travel Time Calculator */}
-            <div
-              className={`p-5 rounded-3xl border space-y-3 backdrop-blur-xl ${
-                isDarkMode
-                  ? "bg-[#061e2c]/90 border-white/20 text-slate-100"
-                  : "bg-white/90 border-slate-200 text-slate-900 shadow-sm"
-              }`}>
-              <div className="flex items-center gap-2">
-                <Navigation className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                <h4 className="font-bold text-sm text-slate-900 dark:text-white">
-                  Island Distance & Route Calculator
-                </h4>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    From Location
-                  </label>
-                  <select
-                    value={distanceStart || ""}
-                    onChange={(e) => setDistanceStart(e.target.value)}
-                    className={`w-full p-2 rounded-xl border text-xs focus:outline-none focus:border-teal-500 ${
-                      isDarkMode
-                        ? "bg-slate-900 border-white/15 text-white"
-                        : "bg-slate-50 border-slate-300 text-slate-900"
-                    }`}>
-                    <option value="">Select origin...</option>
-                    {mapPins.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    To Destination
-                  </label>
-                  <select
-                    value={distanceEnd || ""}
-                    onChange={(e) => setDistanceEnd(e.target.value)}
-                    className={`w-full p-2 rounded-xl border text-xs focus:outline-none focus:border-teal-500 ${
-                      isDarkMode
-                        ? "bg-slate-900 border-white/15 text-white"
-                        : "bg-slate-50 border-slate-300 text-slate-900"
-                    }`}>
-                    <option value="">Select destination...</option>
-                    {mapPins.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {distInfo && (
-                <div className="p-3.5 rounded-2xl bg-teal-500/15 border border-teal-500/30 text-xs space-y-1.5">
-                  <p className="font-bold text-teal-950 dark:text-teal-200">
-                    Calculated Distance: {distInfo.distKm} km
-                  </p>
-                  <div className="grid grid-cols-3 gap-1 text-[11px] text-teal-900 dark:text-teal-300">
-                    <div className="p-2 rounded-lg bg-teal-500/10">
-                      <span className="block text-[10px] opacity-70">
-                        🚤 Boat:
-                      </span>
-                      <strong>~{distInfo.boatMins}m</strong>
-                    </div>
-                    <div className="p-2 rounded-lg bg-teal-500/10">
-                      <span className="block text-[10px] opacity-70">
-                        🏍️ Motor:
-                      </span>
-                      <strong>~{distInfo.habalMins}m</strong>
-                    </div>
-                    <div className="p-2 rounded-lg bg-teal-500/10">
-                      <span className="block text-[10px] opacity-70">
-                        🥾 Hike:
-                      </span>
-                      <strong>~{distInfo.hikeHours}h</strong>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
+            <MapDistanceCalculator pins={mapPins} startId={distanceStart} endId={distanceEnd}
+              onStartChange={setDistanceStart} onEndChange={setDistanceEnd} estimate={distInfo} isDarkMode={isDarkMode} />
           </div>
         )}
       </div>
@@ -2302,91 +1627,8 @@ const TrailsMap: React.FC<InteractiveMapProps & { isVisible: boolean }> = ({
       {/* Mobile Island Distance & Route Calculator (on screens < lg) */}
       {!isFullscreen && (
         <div className="block lg:hidden">
-          <div
-            className={`p-5 rounded-3xl border space-y-3 backdrop-blur-xl ${
-              isDarkMode
-                ? "bg-[#061e2c]/90 border-white/20 text-slate-100"
-                : "bg-white/90 border-slate-200 text-slate-900 shadow-sm"
-            }`}>
-            <div className="flex items-center gap-2">
-              <Navigation className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-              <h4 className="font-bold text-sm text-slate-900 dark:text-white">
-                Island Distance & Route Calculator
-              </h4>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  From Location
-                </label>
-                <select
-                  value={distanceStart || ""}
-                  onChange={(e) => setDistanceStart(e.target.value)}
-                  className={`w-full min-h-[44px] p-2.5 rounded-xl border text-xs focus:outline-none focus:border-teal-500 ${
-                    isDarkMode
-                      ? "bg-slate-900 border-white/15 text-white"
-                      : "bg-slate-50 border-slate-300 text-slate-900"
-                  }`}>
-                  <option value="">Select origin...</option>
-                  {mapPins.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  To Destination
-                </label>
-                <select
-                  value={distanceEnd || ""}
-                  onChange={(e) => setDistanceEnd(e.target.value)}
-                  className={`w-full min-h-[44px] p-2.5 rounded-xl border text-xs focus:outline-none focus:border-teal-500 ${
-                    isDarkMode
-                      ? "bg-slate-900 border-white/15 text-white"
-                      : "bg-slate-50 border-slate-300 text-slate-900"
-                  }`}>
-                  <option value="">Select destination...</option>
-                  {mapPins.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {distInfo && (
-              <div className="p-3.5 rounded-2xl bg-teal-500/15 border border-teal-500/30 text-xs space-y-1.5">
-                <p className="font-bold text-teal-950 dark:text-teal-200">
-                  Calculated Distance: {distInfo.distKm} km
-                </p>
-                <div className="grid grid-cols-3 gap-1 text-[11px] text-teal-900 dark:text-teal-300">
-                  <div className="p-2 rounded-lg bg-teal-500/10 text-center">
-                    <span className="block text-[10px] opacity-70">
-                      🚤 Boat
-                    </span>
-                    <strong>~{distInfo.boatMins}m</strong>
-                  </div>
-                  <div className="p-2 rounded-lg bg-teal-500/10 text-center">
-                    <span className="block text-[10px] opacity-70">
-                      🏍️ Motor
-                    </span>
-                    <strong>~{distInfo.habalMins}m</strong>
-                  </div>
-                  <div className="p-2 rounded-lg bg-teal-500/10 text-center">
-                    <span className="block text-[10px] opacity-70">
-                      🥾 Hike
-                    </span>
-                    <strong>~{distInfo.hikeHours}h</strong>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
+          <MapDistanceCalculator pins={mapPins} startId={distanceStart} endId={distanceEnd}
+            onStartChange={setDistanceStart} onEndChange={setDistanceEnd} estimate={distInfo} isDarkMode={isDarkMode} mobile />
         </div>
       )}
 
