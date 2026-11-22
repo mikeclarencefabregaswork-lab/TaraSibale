@@ -21,22 +21,23 @@ function clockTime(minutes: number): string {
 
 interface GenerationContext extends GenerateOptions { attractionPool: Attraction[]; dayTripVisitFits: boolean; }
 
-function validateDayTrip(arrivalFerry: FerryRoute | undefined, departureFerry: FerryRoute | undefined): boolean {
+const DAY_TRIP_FERRY_ERROR = "Choose valid same-day ferries with a return at least 30 minutes after island arrival, or select a multi-day trip. Check the ferry times with the operator.";
 
-    const inboundDeparture = ferryTimeMinutes(arrivalFerry?.departureTime);
-    const inboundArrival = ferryTimeMinutes(arrivalFerry?.arrivalTime);
-    const outboundDeparture = ferryTimeMinutes(departureFerry?.departureTime);
-    const outboundArrival = ferryTimeMinutes(departureFerry?.arrivalTime);
-    if (
-      inboundDeparture === undefined || inboundArrival === undefined ||
-      outboundDeparture === undefined || outboundArrival === undefined ||
-      inboundArrival <= inboundDeparture || outboundArrival <= outboundDeparture ||
-      outboundDeparture - inboundArrival < 30
-    ) {
-      throw new Error("Choose valid same-day ferries with a return at least 30 minutes after island arrival, or select a multi-day trip. Check the ferry times with the operator.");
-    }
-    return inboundArrival + 120 + 30 <= outboundDeparture;
-  
+function validateDayTrip(arrivalFerry: FerryRoute | undefined, departureFerry: FerryRoute | undefined): boolean {
+  const times = [
+    ferryTimeMinutes(arrivalFerry?.departureTime),
+    ferryTimeMinutes(arrivalFerry?.arrivalTime),
+    ferryTimeMinutes(departureFerry?.departureTime),
+    ferryTimeMinutes(departureFerry?.arrivalTime),
+  ];
+  if (!times.every((time): time is number => time !== undefined)) {
+    throw new Error(DAY_TRIP_FERRY_ERROR);
+  }
+  const [inboundDeparture, inboundArrival, outboundDeparture, outboundArrival] = times;
+  if (inboundArrival <= inboundDeparture || outboundArrival <= outboundDeparture || outboundDeparture - inboundArrival < 30) {
+    throw new Error(DAY_TRIP_FERRY_ERROR);
+  }
+  return inboundArrival + 120 + 30 <= outboundDeparture;
 }
 
 function createAttractionItem(attraction: Attraction, itineraryId: string, time: string, suffix = ""): ItineraryItem {
@@ -63,47 +64,47 @@ function createFerryItem(ferry: FerryRoute, itineraryId: string, kind: keyof typ
 function buildArrivalDay({ numDays, arrivalFerry, itineraryId, attractionPool, dayTripVisitFits }: GenerationContext): ItineraryItem[] {
   const dayItems: ItineraryItem[] = [];
 
-      // Day 1: Arrival & Orientation
-      if (arrivalFerry) {
-        dayItems.push(createFerryItem(arrivalFerry, itineraryId, "arrival"));
-      }
+  // Day 1: Arrival & Orientation
+  if (arrivalFerry) {
+    dayItems.push(createFerryItem(arrivalFerry, itineraryId, "arrival"));
+  }
 
-      if (numDays > 1) {
-        dayItems.push({
-          id: `item-checkin-${itineraryId}-2`,
-          title: "Port Registration & Homestay Check-In",
-          category: "stay",
-          time: "11:00 AM",
-          duration: "1 hour",
-          location: "Poblacion Port Tourism Desk & Accommodations",
-          notes:
-            "Pay municipal ecological fee (₱50), arrange habal-habal or tricycle guide.",
-          badge: "Check-In",
-          cost: "₱50 eco-fee",
-        });
-      }
+  if (numDays > 1) {
+    dayItems.push({
+      id: `item-checkin-${itineraryId}-2`,
+      title: "Port Registration & Homestay Check-In",
+      category: "stay",
+      time: "11:00 AM",
+      duration: "1 hour",
+      location: "Poblacion Port Tourism Desk & Accommodations",
+      notes:
+        "Pay municipal ecological fee (₱50), arrange habal-habal or tricycle guide.",
+      badge: "Check-In",
+      cost: "₱50 eco-fee",
+    });
+  }
 
-      // Day trips need a full visit plus the return ferry boarding buffer.
-      if (attractionPool.length > 0 && (numDays > 1 || dayTripVisitFits)) {
-        const item1 = attractionPool.shift()!;
-        dayItems.push(createAttractionItem(item1, itineraryId, numDays === 1 ? arrivalFerry!.arrivalTime : "02:00 PM"));
-      }
+  // Day trips need a full visit plus the return ferry boarding buffer.
+  if (attractionPool.length > 0 && (numDays > 1 || dayTripVisitFits)) {
+    const item1 = attractionPool.shift()!;
+    dayItems.push(createAttractionItem(item1, itineraryId, numDays === 1 ? arrivalFerry!.arrivalTime : "02:00 PM"));
+  }
 
-      if (numDays > 1) {
-        // Sunset activity or town walk
-        dayItems.push({
-          id: `item-sunset-${itineraryId}-3`,
-          title: "Sunset at Poblacion Baywalk & Fresh Seafood Dinner",
-          category: "culture",
-          time: "05:30 PM",
-          duration: "1.5 hours",
-          location: "Brgy. Poblacion Bayfront",
-          notes:
-            "Try fresh grilled tuna, lato (sea grapes), and local Asi delicacies.",
-          badge: "Relaxation",
-        });
-      }
-    
+  if (numDays > 1) {
+    // Sunset activity or town walk
+    dayItems.push({
+      id: `item-sunset-${itineraryId}-3`,
+      title: "Sunset at Poblacion Baywalk & Fresh Seafood Dinner",
+      category: "culture",
+      time: "05:30 PM",
+      duration: "1.5 hours",
+      location: "Brgy. Poblacion Bayfront",
+      notes:
+        "Try fresh grilled tuna, lato (sea grapes), and local Asi delicacies.",
+      badge: "Relaxation",
+    });
+  }
+
   return dayItems;
 }
 
@@ -127,63 +128,63 @@ function createCheckoutItem(itineraryId: string, checkoutMinutes: number, market
 function buildDepartureDay({ departureFerry, itineraryId, attractionPool }: GenerationContext): ItineraryItem[] {
   const dayItems: ItineraryItem[] = [];
 
-      // Keep sightseeing and checkout ahead of the return ferry boarding window.
-      const departureMinutes = ferryTimeMinutes(departureFerry?.departureTime) ?? 660;
-      const marketFits = departureMinutes >= 630; // 09:00 + one hour + boarding.
-      if (departureMinutes < 60) {
-        throw new Error("Choose a later return ferry to allow 30 minutes for checkout and 30 minutes for boarding on the final day.");
-      }
-      const checkoutMinutes = marketFits ? 540 : departureMinutes - 60;
-      if (attractionPool.length > 0 && 390 + 120 <= checkoutMinutes) {
-        const morningAttraction = attractionPool.shift()!;
-        dayItems.push(createAttractionItem(morningAttraction, itineraryId, "06:30 AM"));
-      }
+  // Keep sightseeing and checkout ahead of the return ferry boarding window.
+  const departureMinutes = ferryTimeMinutes(departureFerry?.departureTime) ?? 660;
+  const marketFits = departureMinutes >= 630; // 09:00 + one hour + boarding.
+  if (departureMinutes < 60) {
+    throw new Error("Choose a later return ferry to allow 30 minutes for checkout and 30 minutes for boarding on the final day.");
+  }
+  const checkoutMinutes = marketFits ? 540 : departureMinutes - 60;
+  if (attractionPool.length > 0 && 390 + 120 <= checkoutMinutes) {
+    const morningAttraction = attractionPool.shift()!;
+    dayItems.push(createAttractionItem(morningAttraction, itineraryId, "06:30 AM"));
+  }
 
-      dayItems.push(createCheckoutItem(itineraryId, checkoutMinutes, marketFits));
-    
+  dayItems.push(createCheckoutItem(itineraryId, checkoutMinutes, marketFits));
+
   return dayItems;
 }
 
 function buildExplorationDay({ itineraryId, attractionPool }: GenerationContext, dayIdx: number): ItineraryItem[] {
   const dayItems: ItineraryItem[] = [];
 
-      // Middle Day (Day 2 or Day 3): Full exploration day
-      let slotCounter = 0;
-      const slots = ["08:00 AM", "11:00 AM", "02:30 PM", "05:00 PM"];
+  // Middle Day (Day 2 or Day 3): Full exploration day
+  let slotCounter = 0;
+  const slots = ["08:00 AM", "11:00 AM", "02:30 PM", "05:00 PM"];
 
-      while (attractionPool.length > 0 && slotCounter < slots.length) {
-        const att = attractionPool.shift()!;
-        dayItems.push(createAttractionItem(att, itineraryId, slots[slotCounter], `-${slotCounter}`));
-        slotCounter++;
-      }
+  while (attractionPool.length > 0 && slotCounter < slots.length) {
+    const att = attractionPool.shift()!;
+    dayItems.push(createAttractionItem(att, itineraryId, slots[slotCounter], `-${slotCounter}`));
+    slotCounter++;
+  }
 
-      // If day has fewer than 2 items, add cultural immersive experiences
-      if (dayItems.length < 2) {
-        dayItems.push({
-          id: `item-eco-${itineraryId}-${dayIdx}`,
-          title: "Coastal Snorkeling & Coral Garden Discovery",
-          category: "beach",
-          time: "09:30 AM",
-          duration: "2.5 hours",
-          location: "East Coast Marine Reserve",
-          notes:
-            "Rent snorkeling gear from local guide and explore vibrant reef arches.",
-          badge: "Snorkeling",
-          cost: "₱150 gear rental",
-        });
-        dayItems.push({
-          id: `item-asi-${itineraryId}-${dayIdx}-2`,
-          title: "Asi Heritage Walk & Coconut Sugar Making Demo",
-          category: "culture",
-          time: "03:00 PM",
-          duration: "1.5 hours",
-          location: "Brgy. Masadya & San Pedro",
-          notes:
-            "Meet elderly elders sharing indigenous Bantoanon/Asi folklore and crafts.",
-          badge: "Culture",
-        });
-      }
-    
+  // If day has fewer than 2 items, add cultural immersive experiences
+  if (dayItems.length < 2) {
+    dayItems.push({
+      id: `item-eco-${itineraryId}-${dayIdx}`,
+      title: "Coastal Snorkeling & Coral Garden Discovery",
+      category: "beach",
+      time: "09:30 AM",
+      duration: "2.5 hours",
+      location: "East Coast Marine Reserve",
+      notes:
+        "Rent snorkeling gear from local guide and explore vibrant reef arches.",
+      badge: "Snorkeling",
+      cost: "₱150 gear rental",
+    });
+    dayItems.push({
+      id: `item-asi-${itineraryId}-${dayIdx}-2`,
+      title: "Asi Heritage Walk & Coconut Sugar Making Demo",
+      category: "culture",
+      time: "03:00 PM",
+      duration: "1.5 hours",
+      location: "Brgy. Masadya & San Pedro",
+      notes:
+        "Meet elderly elders sharing indigenous Bantoanon/Asi folklore and crafts.",
+      badge: "Culture",
+    });
+  }
+
   return dayItems;
 }
 

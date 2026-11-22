@@ -41,3 +41,20 @@ test("custom stops can be added, moved across days and deleted", async ({ page }
   await remove.click();
   await expect(remove).toHaveCount(0);
 });
+
+test("toolbar copy and print invoke the existing output handlers", async ({ page }) => {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: async (text: string) => { (window as unknown as { copiedSummary: string }).copiedSummary = text; },
+    } });
+    window.print = () => { (window as unknown as { printRequested: boolean }).printRequested = true; };
+  });
+  await page.getByTitle("Copy Itinerary Text Summary", { exact: true }).click();
+  const summary = await page.evaluate(() => (window as unknown as { copiedSummary: string }).copiedSummary);
+  expect(summary).toContain("SIBALE ISLAND TRIP ITINERARY (3 Days)");
+  expect(summary).toContain("Arrival boat");
+  expect(summary).toContain("Return boat");
+  expect(summary).toContain("Confirm routes, transport schedules, and reservations before traveling.");
+  await page.getByTitle("Export Clean Printable PDF / Document", { exact: true }).click();
+  expect(await page.evaluate(() => (window as unknown as { printRequested: boolean }).printRequested)).toBe(true);
+});
