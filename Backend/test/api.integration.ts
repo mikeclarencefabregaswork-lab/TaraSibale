@@ -304,9 +304,23 @@ test('real PostgreSQL API: accounts, isolation, permissions, reviews and booking
       assert.equal((await request('/bookings', 'POST', { ...firstNight, checkOut: '2099-02-12' }, other)).status, 201)
       assert.equal((await request('/bookings', 'POST', { ...firstNight, checkOut: '2099-02-12' }, other)).status, 409)
     })
+    await t.test('public and ordinary-user catalogs do not expose administrative settings', async () => {
+      for (const cookie of ['', owner, other]) {
+        const result = await request('/catalog', 'GET', undefined, cookie)
+        assert.equal(result.status, 200)
+        assert.equal(Object.hasOwn(result.body, 'systemPermissions'), false)
+        assert.equal(JSON.stringify(result.body).includes('allowOnlyVerified'), false)
+      }
+      assert.equal((await request('/admin/permissions')).status, 401)
+      assert.equal((await request('/admin/permissions', 'GET', undefined, owner)).status, 403)
+    })
     await t.test('admin role is obtained from database, not client claims', async () => {
       await pool.query("UPDATE users SET role='admin',is_verified=true WHERE id=$1", [ownerId])
-      const permissions = (await request('/catalog')).body.systemPermissions
+      const permissionResponse = await request('/admin/permissions', 'GET', undefined, owner)
+      assert.equal(permissionResponse.status, 200)
+      const permissions = permissionResponse.body
+      assert.equal(typeof permissions.allowOnlyVerifiedHostsToAcceptBookings, 'boolean')
+      assert.equal(Object.hasOwn((await request('/catalog', 'GET', undefined, owner)).body, 'systemPermissions'), false)
       assert.equal((await request('/admin/permissions', 'PUT', permissions, owner)).status, 200)
       assert.equal((await request('/admin/catalog', 'PUT', { accommodations: [] }, other)).status, 403)
       assert.equal((await request('/admin/permissions', 'PUT', { ...permissions, maintenanceMode: true }, owner)).status, 200)

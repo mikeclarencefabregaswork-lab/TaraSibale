@@ -2,10 +2,12 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import { fileURLToPath } from "node:url";
+import { securityHeaders } from "../Backend/src/securityHeaders.ts";
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  preview: { headers: securityHeaders },
   server: {
     port: 5173,
     strictPort: true,

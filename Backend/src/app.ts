@@ -1,5 +1,6 @@
 import express from "express";
 import type { Pool } from "pg";
+import { securityHeaders } from "./securityHeaders.js";
 import { createApi, type ApiOptions } from "./api.js";
 
 export function createApp(
@@ -9,6 +10,10 @@ export function createApp(
 ) {
   const app = express();
   app.disable("x-powered-by");
+  app.use((_request, response, next) => {
+    response.set(securityHeaders);
+    next();
+  });
 
   app.get("/api/health", (_request, response) => {
     response.json({ status: "ok" });

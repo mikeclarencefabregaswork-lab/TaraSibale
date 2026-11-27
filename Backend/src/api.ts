@@ -314,11 +314,10 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
     }));
   }
   api.get("/catalog", async (_request, response) => {
-    const [entries, permissions, posts, ratings] = await Promise.all([
+    const [entries, posts, ratings] = await Promise.all([
       pool.query(
         `${catalogEntries()} ORDER BY id`,
       ),
-      settings(),
       options.portfolioMode ? Promise.resolve([]) : socialPosts(response.locals.user?.id),
       pool.query(
         "SELECT target_id,target_kind,count(*)::int AS count,round(avg((data->>'rating')::numeric),1)::float8 AS rating FROM reviews GROUP BY target_kind,target_id",
@@ -350,7 +349,6 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
       ferryRoutes: grouped.ferry,
       cultureItems: grouped.culture,
       hikingTrails: grouped.trail,
-      systemPermissions: permissions,
       socialPosts: posts,
     };
     response.json(options.portfolioMode ? portfolioCatalog(catalog) : catalog);
@@ -684,6 +682,9 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
     response.json(result);
   });
   api.use("/admin", requireUser, requireAdmin);
+  api.get("/admin/permissions", async (_request, response) => {
+    response.json(await settings());
+  });
   api.put("/admin/permissions", async (request, response) => {
     const input = v.permissions.parse(request.body);
     await pool.query(

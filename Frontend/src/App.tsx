@@ -255,24 +255,26 @@ export default function App() {
       notifications:
         typeof update === "function" ? update(old.notifications) : update,
     }));
-  const refreshCatalog = async () => {
+  const refreshCatalog = useCallback(async () => {
     const owner = currentUserId.current;
     const generation = ++catalogGeneration.current;
     const isCurrent = () =>
       currentUserId.current === owner &&
       catalogGeneration.current === generation;
     try {
-      const [catalog, publicReviews] = await Promise.all([
+      const [catalog, publicReviews, permissions] = await Promise.all([
         api<{
           attractions: Attraction[];
           accommodations: Accommodation[];
           ferryRoutes: FerryRoute[];
           cultureItems: CultureItem[];
           hikingTrails: HikingTrail[];
-          systemPermissions: SystemPermissions;
           socialPosts: SocialPost[];
         }>("/api/catalog"),
         api<Review[]>("/api/reviews"),
+        currentUser?.role === "admin"
+          ? api<SystemPermissions>("/api/admin/permissions")
+          : Promise.resolve(DEFAULT_SYSTEM_PERMISSIONS),
       ]);
       if (!isCurrent()) return;
       setAttractions(catalog.attractions);
@@ -280,7 +282,7 @@ export default function App() {
       setFerryRoutes(catalog.ferryRoutes);
       setCultureItems(catalog.cultureItems);
       setHikingTrails(catalog.hikingTrails);
-      setSystemPermissions(catalog.systemPermissions);
+      setSystemPermissions(permissions);
       setSocialPosts(catalog.socialPosts);
       setReviews(publicReviews);
     } catch (error) {
@@ -288,10 +290,10 @@ export default function App() {
     } finally {
       if (isCurrent()) setIsLoadingContent(false);
     }
-  };
+  }, [currentUser]);
   useEffect(() => {
     void refreshCatalog().catch((error) => setApiError(errorText(error)));
-  }, [currentUser?.id]);
+  }, [currentUser?.id, refreshCatalog]);
   useEffect(() => {
     let active = true;
     const generation = authGeneration.current;

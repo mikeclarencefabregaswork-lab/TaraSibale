@@ -24,7 +24,8 @@
     "db:status": "pg_isready -h 127.0.0.1 -p 5432",
     "graph:build": "graphify extract . --code-only --no-cluster --max-workers 2 && graphify cluster-only . --no-label && node scripts/enrich-graph.mjs",
     "graph:obsidian": "node scripts/export-obsidian.mjs",
-    "graph:context": "node scripts/enrich-graph.mjs"
+    "graph:context": "node scripts/enrich-graph.mjs",
+    "test:security-browser": "npm run build --workspace Frontend && playwright test --config playwright.security.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0",
