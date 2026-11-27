@@ -4,7 +4,11 @@ export type ThemePreference = "system" | "light" | "dark";
 const themeKey = "tara_sibale_theme";
 
 export function readPreference(key: string): string | null {
-  try { return localStorage.getItem(key); } catch { return null; }
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
 }
 
 function readTheme(): ThemePreference {
@@ -20,19 +24,28 @@ function subscribeSystem(onChange: () => void) {
 
 export function useTheme() {
   const [preference, setPreference] = useState<ThemePreference>(readTheme);
-  const systemDark = useSyncExternalStore(subscribeSystem,
-    () => window.matchMedia("(prefers-color-scheme: dark)").matches, () => false);
-  const isDarkMode = preference === "dark" || (preference === "system" && systemDark);
+  const systemDark = useSyncExternalStore(
+    subscribeSystem,
+    () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+    () => false,
+  );
+  const isDarkMode =
+    preference === "dark" || (preference === "system" && systemDark);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", isDarkMode);
-    document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')?.setAttribute(
-      "content", preference === "system" ? "light dark" : preference);
+    document
+      .querySelector<HTMLMetaElement>('meta[name="color-scheme"]')
+      ?.setAttribute(
+        "content",
+        preference === "system" ? "light dark" : preference,
+      );
   }, [preference, isDarkMode]);
 
   useEffect(() => {
     const sync = (event: StorageEvent) => {
-      if (event.key === themeKey || event.key === null) setPreference(readTheme());
+      if (event.key === themeKey || event.key === null)
+        setPreference(readTheme());
     };
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
@@ -43,7 +56,9 @@ export function useTheme() {
     try {
       if (value === "system") localStorage.removeItem(themeKey);
       else localStorage.setItem(themeKey, value);
-    } catch { /* The current choice still works without persistence. */ }
+    } catch {
+      /* The current choice still works without persistence. */
+    }
   };
   return { isDarkMode, themePreference: preference, setThemePreference };
 }

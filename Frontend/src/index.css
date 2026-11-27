@@ -5,10 +5,17 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-dialog:modal { overscroll-behavior: contain; }
-dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
 
-.native-modal--sheet { margin-block: auto 1rem; }
+.native-modal--sheet {
+  margin-block: auto 1rem;
+}
 .island-guide-popover {
   position: fixed;
   inset: auto 1rem 5rem auto;
@@ -21,22 +28,43 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.anchored-popover { position: fixed; inset: 0; margin: auto; }
+.anchored-popover {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+}
 @supports (position-area: block-end) {
   .anchored-popover {
     inset: auto;
     margin: 0.5rem;
     position-area: block-end span-inline-start;
-    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
   }
 }
 @supports not selector(:popover-open) {
-  .native-popover { position: fixed; inset: 1rem; margin: auto; }
-  .native-popover:not([data-surface-visible="true"]) { display: none; }
+  .native-popover {
+    position: fixed;
+    inset: 1rem;
+    margin: auto;
+  }
+  .native-popover:not([data-surface-visible="true"]) {
+    display: none;
+  }
 }
-.native-popover[data-popover-fallback] { position: fixed; inset: 1rem; margin: auto; }
-.native-popover[data-popover-fallback][data-surface-visible="true"] { display: block; }
-.native-popover[data-popover-fallback]:not([data-surface-visible="true"]) { display: none; }
+.native-popover[data-popover-fallback] {
+  position: fixed;
+  inset: 1rem;
+  margin: auto;
+}
+.native-popover[data-popover-fallback][data-surface-visible="true"] {
+  display: block;
+}
+.native-popover[data-popover-fallback]:not([data-surface-visible="true"]) {
+  display: none;
+}
 
 .skip-link {
   position: fixed;
@@ -49,7 +77,9 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
   background: var(--color-teal-700);
   color: white;
 }
-.skip-link:focus { transform: none; }
+.skip-link:focus {
+  transform: none;
+}
 
 /* Modern Leaflet custom styles */
 .leaflet-popup-content-wrapper {
