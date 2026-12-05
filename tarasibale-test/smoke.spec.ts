@@ -137,3 +137,29 @@ test("a visitor can browse the seeded catalog in portfolio mode", async ({ page 
   await expect(accountNotice).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test("a custom itinerary schedules check-in and snorkeling after the preceding activities", async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/#itinerary");
+  await page.getByRole("button", { name: "Customize & Auto-Generate", exact: true }).click();
+  await page.getByLabel("Arrival Ferry to Sibale:").selectOption("ferry-3");
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  const attractions = page.getByRole("main").getByRole("checkbox");
+  await attractions.nth(0).check();
+  await attractions.nth(1).check();
+  await page.getByRole("button", { name: "Regenerate 3-Day Schedule", exact: true }).click();
+
+  const checkIn = page.locator('[draggable="true"]').filter({
+    has: page.getByRole("heading", { name: "Port Registration & Homestay Check-In" }),
+  });
+  const snorkeling = page.locator('[draggable="true"]').filter({
+    has: page.getByRole("heading", { name: "Coastal Snorkeling & Coral Garden Discovery" }),
+  });
+  await expect(checkIn).toContainText("11:30 AM");
+  await expect(snorkeling).toContainText("10:00 AM");
+  await expect(page).toHaveTitle("Itinerary | TaraSibale");
+  await checkIn.screenshot({ path: testInfo.outputPath("calapan-check-in.png") });
+  expect(errors).toEqual([]);
+});

@@ -35,7 +35,7 @@ export function PortfolioCollectionNotice({ kind = "account", onContinue, onClos
   return <section className="mx-auto max-w-2xl rounded-3xl border border-teal-500/30 bg-white p-6 text-slate-900 shadow-lg dark:bg-slate-900 dark:text-white">
     <div className="flex items-start justify-between gap-3">
       <h2 className="text-xl font-bold">{kind === "documents" ? "Sample document vault" : "Explore without an account"}</h2>
-      {onClose && <CloseButton label="Close account dialog" onClick={onClose} autoFocus />}
+      {onClose && <CloseButton label="Close account dialog" onClick={onClose} />}
     </div>
     <p className="mt-3 text-sm">This is a portfolio demonstration. {kind === "documents" ? "File selection and uploads are disabled. Do not provide IDs, tickets or personal documents." : "Login and registration are disabled. No email address or password is needed."}</p>
     <div className="my-4 rounded-xl border border-dashed border-teal-500/50 p-4">
@@ -43,6 +43,9 @@ export function PortfolioCollectionNotice({ kind = "account", onContinue, onClos
       <p className="mt-1 text-xs">Fictitious example • no valid reservation, identity document or account</p>
     </div>
     <p className="text-xs">You can explore the catalog, create a sample itinerary and try the map simulation. Use fictitious details only.</p>
-    {onContinue && <button type="button" onClick={onContinue} className="mt-4 rounded-xl bg-teal-500 px-4 py-3 font-bold text-slate-950">Continue exploring</button>}
+    {onContinue && <button type="button" onClick={onContinue} ref={button => {
+      // Set the native attribute before the parent calls showModal().
+      button?.setAttribute("autofocus", "");
+    }} className="mt-4 rounded-xl bg-teal-500 px-4 py-3 font-bold text-slate-950">Continue exploring</button>}
   </section>;
 }

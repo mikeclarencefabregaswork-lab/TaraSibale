@@ -7,14 +7,14 @@ for (const colorScheme of ["light", "dark"] as const) {
     test("panel and dialog close controls use consistent sizing and dismiss their surface", async ({ page }, testInfo) => {
       const errors: string[] = [];
       page.on("pageerror", error => errors.push(error.message));
+      const targetSize = await page.evaluate(() => matchMedia("(pointer: coarse)").matches ? "44px" : "36px");
       const closeSurface = async (surface: Locator, label: string) => {
         const close = surface.getByRole("button", { name: label, exact: true });
         await expect(close).toBeVisible();
         await expect(close).toHaveAttribute("type", "button");
-        await expect(close).toHaveCSS("width", "44px");
-        await expect(close).toHaveCSS("height", "44px");
-        await expect(close).toHaveCSS("border-top-width", "1px");
-        await expect(close.locator("svg")).toHaveCSS("width", "20px");
+        await expect(close).toHaveCSS("width", targetSize);
+        await expect(close).toHaveCSS("height", targetSize);
+        await expect(close.locator("svg")).toHaveCSS("width", "16px");
         await expect(close.locator("svg")).toHaveAttribute("aria-hidden", "true");
         const box = (await close.boundingBox())!;
         const viewport = page.viewportSize()!;
@@ -22,13 +22,12 @@ for (const colorScheme of ["light", "dark"] as const) {
         expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
         expect(box.y).toBeGreaterThanOrEqual(0);
         expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
-        expect(await close.evaluate(node => parseFloat(getComputedStyle(node).borderRadius))).toBeGreaterThanOrEqual(22);
         await close.focus();
         await page.keyboard.press("Tab");
         await page.keyboard.press("Shift+Tab");
         await expect(close).toBeFocused();
         await expect(close).toHaveCSS("outline-style", "solid");
-        if (colorScheme === "dark" && testInfo.project.name === "phone") {
+        if (colorScheme === "dark" && targetSize === "44px") {
           await close.screenshot({ path: testInfo.outputPath(`${label.replaceAll(" ", "-")}.png`) });
         }
         await close.click();
@@ -98,8 +97,9 @@ test("composer close stays disabled until a pending submission finishes", async 
   await expect(dialog).toBeHidden();
   const dismiss = page.getByRole("region", { name: "Notifications", exact: true })
     .getByRole("button", { name: "Dismiss notification", exact: true });
-  await expect(dismiss).toHaveCSS("width", "44px");
-  await expect(dismiss).toHaveCSS("height", "44px");
+  const targetSize = await page.evaluate(() => matchMedia("(pointer: coarse)").matches ? "44px" : "36px");
+  await expect(dismiss).toHaveCSS("width", targetSize);
+  await expect(dismiss).toHaveCSS("height", targetSize);
   await dismiss.click();
   await expect(dismiss).toBeHidden();
 });

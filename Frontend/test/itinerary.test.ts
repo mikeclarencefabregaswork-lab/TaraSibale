@@ -162,3 +162,29 @@ test("empty multi-day plans preserve cultural fillers and optional-ferry default
   assert.equal(plan[2].items[0].time, "09:00 AM");
   assert.deepEqual(plan[1].items.map(item => item.time), ["09:30 AM", "03:00 PM"]);
 });
+
+test("arrival-day check-in waits for the Calapan ferry to reach Sibale", () => {
+  const calapan = FERRY_ROUTES.find(ferry => ferry.id === "ferry-3")!;
+  const plan = generateItinerary({
+    numDays: 3, chosenAttractions: attractions, arrivalFerry: calapan, departureFerry: departure, itineraryId: "calapan",
+  });
+  assert.equal(plan[0].items.find(item => item.badge === "Check-In")?.time, "11:30 AM");
+});
+
+test("a ferry arriving near sunset leaves sightseeing for the next day", () => {
+  const plan = generateItinerary({
+    numDays: 3, chosenAttractions: attractions, departureFerry: departure, itineraryId: "late",
+    arrivalFerry: { ...arrival, departureTime: "03:00 PM", arrivalTime: "05:00 PM" },
+  });
+  assert.deepEqual(plan[0].items.map(item => item.time), ["03:00 PM", "05:00 PM"]);
+  assert.equal(plan[1].items[0].attractionId, "beach");
+});
+
+test("the second day's snorkeling starts after its two-hour morning visit", () => {
+  const plan = generateItinerary({
+    numDays: 3, chosenAttractions: attractions.slice(0, 2), arrivalFerry: arrival, departureFerry: departure, itineraryId: "snorkeling",
+  });
+  assert.deepEqual(plan[1].items.map(item => [item.badge, item.time]), [
+    ["BEACH", "08:00 AM"], ["Snorkeling", "10:00 AM"], ["Culture", "03:00 PM"],
+  ]);
+});

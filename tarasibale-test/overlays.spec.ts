@@ -199,14 +199,23 @@ for (const fallback of [false, true]) {
 test("panels stay centered when CSS anchor positioning is unavailable", async ({ page }) => {
   await page.route("**/src/index.css", async route => {
     const response = await route.fetch();
-    await route.fulfill({ response, body: (await response.text()).replaceAll("(position-area: block-end)", "(unknown-property: none)") });
+    const css = await response.text();
+    const withoutAnchors = css.replace(/\(\s*position-area\s*:\s*block-end\s*\)/g, "(unknown-property: none)");
+    expect(withoutAnchors).not.toBe(css);
+    await route.fulfill({ response, body: withoutAnchors });
   });
   await openFixture(page);
   await page.getByRole("button", { name: "Open fixture panel" }).click();
-  const box = (await page.locator("#fixture-panel").boundingBox())!;
+  const panel = page.locator("#fixture-panel");
+  await expect(panel).toBeVisible();
   const viewport = page.viewportSize()!;
-  expect(box.x).toBeCloseTo((viewport.width - box.width) / 2, 0);
-  expect(box.y).toBeCloseTo((viewport.height - box.height) / 2, 0);
+  await expect.poll(async () => {
+    const box = (await panel.boundingBox())!;
+    return Math.max(
+      Math.abs(box.x + box.width / 2 - viewport.width / 2),
+      Math.abs(box.y + box.height / 2 - viewport.height / 2),
+    );
+  }).toBeLessThan(0.5);
 });
 
 test("guide focus enters the conversation and returns to either opener", async ({ page }) => {

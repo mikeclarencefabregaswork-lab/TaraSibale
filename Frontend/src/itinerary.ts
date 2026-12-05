@@ -25,6 +25,7 @@ interface GenerationContext extends GenerateOptions {
 }
 
 const DAY_TRIP_FERRY_ERROR = "Choose valid same-day ferries with a return at least 30 minutes after island arrival, or select a multi-day trip. Check the ferry times with the operator.";
+const ATTRACTION_VISIT_MINUTES = 120;
 
 function validateDayTrip(arrivalFerry: FerryRoute | undefined, departureFerry: FerryRoute | undefined): boolean {
   const times = [
@@ -40,7 +41,7 @@ function validateDayTrip(arrivalFerry: FerryRoute | undefined, departureFerry: F
   if (inboundArrival <= inboundDeparture || outboundArrival <= outboundDeparture || outboundDeparture - inboundArrival < 30) {
     throw new Error(DAY_TRIP_FERRY_ERROR);
   }
-  return inboundArrival + 120 + 30 <= outboundDeparture;
+  return inboundArrival + ATTRACTION_VISIT_MINUTES + 30 <= outboundDeparture;
 }
 
 function createAttractionItem(attraction: Attraction, itineraryId: string, time: string, suffix = ""): ItineraryItem {
@@ -99,12 +100,17 @@ function buildArrivalDay({ numDays, arrivalFerry, itineraryId, attractionPool, d
     dayItems.push(createFerryItem(arrivalFerry, itineraryId, "arrival"));
   }
 
+  const checkIn = Math.max(11 * 60, ferryTimeMinutes(arrivalFerry?.arrivalTime) ?? 0);
+  const checkInEnd = checkIn + 60;
+  const visit = Math.max(14 * 60, checkInEnd);
+  const sunset = 17 * 60 + 30;
+
   if (numDays > 1) {
     dayItems.push({
       id: `item-checkin-${itineraryId}-2`,
       title: "Port Registration & Homestay Check-In",
       category: "stay",
-      time: "11:00 AM",
+      time: clockTime(checkIn),
       duration: "1 hour",
       location: "Poblacion Port Tourism Desk & Accommodations",
       notes:
@@ -114,19 +120,20 @@ function buildArrivalDay({ numDays, arrivalFerry, itineraryId, attractionPool, d
     });
   }
 
-  // Day trips need a full visit plus the return ferry boarding buffer.
-  if (attractionPool.length > 0 && (numDays > 1 || dayTripVisitFits)) {
+  // Leave late-arrival sightseeing in the pool for another day.
+  const visitFits = numDays === 1 ? dayTripVisitFits : visit + ATTRACTION_VISIT_MINUTES <= sunset;
+  if (attractionPool.length > 0 && visitFits) {
     const item1 = attractionPool.shift()!;
-    dayItems.push(createAttractionItem(item1, itineraryId, numDays === 1 ? arrivalFerry!.arrivalTime : "02:00 PM"));
+    dayItems.push(createAttractionItem(item1, itineraryId, numDays === 1 ? arrivalFerry!.arrivalTime : clockTime(visit)));
   }
 
-  if (numDays > 1) {
+  if (numDays > 1 && checkInEnd <= sunset) {
     // Sunset activity or town walk
     dayItems.push({
       id: `item-sunset-${itineraryId}-3`,
       title: "Sunset at Poblacion Baywalk & Fresh Seafood Dinner",
       category: "culture",
-      time: "05:30 PM",
+      time: clockTime(sunset),
       duration: "1.5 hours",
       location: "Brgy. Poblacion Bayfront",
       notes:
@@ -165,7 +172,7 @@ function buildDepartureDay({ departureFerry, itineraryId, attractionPool }: Gene
     throw new Error("Choose a later return ferry to allow 30 minutes for checkout and 30 minutes for boarding on the final day.");
   }
   const checkoutMinutes = marketFits ? 540 : departureMinutes - 60;
-  if (attractionPool.length > 0 && 390 + 120 <= checkoutMinutes) {
+  if (attractionPool.length > 0 && 390 + ATTRACTION_VISIT_MINUTES <= checkoutMinutes) {
     const morningAttraction = attractionPool.shift()!;
     dayItems.push(createAttractionItem(morningAttraction, itineraryId, "06:30 AM"));
   }
@@ -180,21 +187,22 @@ function buildExplorationDay({ itineraryId, attractionPool }: GenerationContext,
 
   // Middle Day (Day 2 or Day 3): Full exploration day
   let slotCounter = 0;
-  const slots = ["08:00 AM", "11:00 AM", "02:30 PM", "05:00 PM"];
+  const slots = [8 * 60, 11 * 60, 14 * 60 + 30, 17 * 60];
 
   while (attractionPool.length > 0 && slotCounter < slots.length) {
     const att = attractionPool.shift()!;
-    dayItems.push(createAttractionItem(att, itineraryId, slots[slotCounter], `-${slotCounter}`));
+    dayItems.push(createAttractionItem(att, itineraryId, clockTime(slots[slotCounter]), `-${slotCounter}`));
     slotCounter++;
   }
 
   // If day has fewer than 2 items, add cultural immersive experiences
   if (dayItems.length < 2) {
+    const snorkeling = dayItems.length === 0 ? 9 * 60 + 30 : slots[0] + ATTRACTION_VISIT_MINUTES;
     dayItems.push({
       id: `item-eco-${itineraryId}-${dayIdx}`,
       title: "Coastal Snorkeling & Coral Garden Discovery",
       category: "beach",
-      time: "09:30 AM",
+      time: clockTime(snorkeling),
       duration: "2.5 hours",
       location: "East Coast Marine Reserve",
       notes:
