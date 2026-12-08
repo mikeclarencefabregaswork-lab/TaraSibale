@@ -2,10 +2,12 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
 export const awsHexToken = z.string().regex(/^[0-9a-f]{64}$/);
+export const awsHandoffCode = z.string().length(43).regex(/^[A-Za-z0-9_-]{43}$/);
 
 const responseSchema = z.object({
   subject: z.string().regex(/^[1-9][0-9]*$/),
   signature: awsHexToken,
+  session: awsHexToken,
 });
 
 export function awsSsoConfig() {
@@ -34,7 +36,7 @@ export async function exchangeAwsCode(
   config: NonNullable<ReturnType<typeof awsSsoConfig>>,
   code: string,
   verifier: string,
-): Promise<string | null> {
+): Promise<{ userId: string; session: string } | null> {
   try {
     const response = await fetch(new URL("/sso/tarasibale/exchange", config.base), {
       method: "POST",
@@ -50,10 +52,24 @@ export async function exchangeAwsCode(
     if (!response.ok) return null;
 
     const decoded = responseSchema.parse(await response.json());
-    const expected = sign(config.key, `subject:${code}:${decoded.subject}`);
+    const expected = sign(config.key, `subject:${code}:${decoded.subject}:${decoded.session}`);
     if (!timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(decoded.signature, "hex"))) return null;
-    return Object.hasOwn(config.accounts, decoded.subject) ? config.accounts[decoded.subject]! : null;
+    const userId = Object.hasOwn(config.accounts, decoded.subject) ? config.accounts[decoded.subject] : null;
+    return userId ? { userId, session: decoded.session } : null;
   } catch {
     return null;
   }
+}
+
+export async function awsSessionIsActive(config: NonNullable<ReturnType<typeof awsSsoConfig>>, session: string): Promise<boolean> {
+  const response = await fetch(new URL("/sso/tarasibale/session", config.base), {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json", "X-AWS-Signature": sign(config.key, `session:${session}`) },
+    body: JSON.stringify({ session }),
+    redirect: "error",
+    signal: AbortSignal.timeout(5000),
+  });
+  if (response.status === 204) return true;
+  if (response.status === 401) return false;
+  throw new Error("AWS sign-in is temporarily unavailable.");
 }

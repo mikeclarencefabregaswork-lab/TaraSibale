@@ -10,7 +10,7 @@ import type { Pool, PoolClient } from "pg";
 import { rateLimit } from "express-rate-limit";
 import { z, ZodError } from "zod";
 import { hashPassword, verifyPassword } from "./auth.js";
-import { awsCodeChallenge, awsHexToken, awsSsoConfig, exchangeAwsCode } from "./awsSso.js";
+import { awsCodeChallenge, awsHandoffCode, awsHexToken, awsSessionIsActive, awsSsoConfig, exchangeAwsCode } from "./awsSso.js";
 import * as v from "./validation.js";
 import { createPublishingLimit } from "./publishing.js";
 import { portfolioCatalog } from "./portfolio.js";
@@ -124,6 +124,7 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
   const tokenFrom = (request: Request) => cookieValue(request, cookieName);
   const appOrigin = options.appOrigin ?? process.env.APP_ORIGIN;
   const secureCookies = options.secureCookies ?? process.env.NODE_ENV === "production";
+  const awsSso = options.portfolioMode ? null : awsSsoConfig();
   const api = Router();
   api.use(express.json({ limit: "6mb" }));
   api.use((_request, response, next) => {
@@ -154,11 +155,27 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
     if (options.portfolioMode) { next(); return; }
     const token = tokenFrom(request);
     if (token && /^[0-9a-f]{64}$/.test(token)) {
-      const result = await pool.query<UserRow>(
-        "SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()",
+      const result = await pool.query<UserRow & { aws_session_id: string | null }>(
+        "SELECT u.*, s.aws_session_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()",
         [digest(token)],
       );
-      response.locals.user = result.rows[0];
+      const user = result.rows[0];
+      if (user?.aws_session_id) {
+        if (!awsSso) throw new ApiError(503, "AWS sign-in is temporarily unavailable.");
+        let active: boolean;
+        try {
+          active = await awsSessionIsActive(awsSso, user.aws_session_id);
+        } catch {
+          throw new ApiError(503, "AWS sign-in is temporarily unavailable.");
+        }
+        if (!active) {
+          await pool.query("DELETE FROM sessions WHERE token_hash=$1", [digest(token)]);
+          response.clearCookie(cookieName, { path: "/api", httpOnly: true, sameSite: "lax", secure: secureCookies });
+          next();
+          return;
+        }
+      }
+      response.locals.user = user;
     }
     next();
   });
@@ -197,6 +214,7 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
     response: Response,
     user: UserRow,
     remember = false,
+    awsSession: string | null = null,
   ) {
     const token = randomBytes(32).toString("hex");
     const milliseconds = (remember ? 30 : 1) * 24 * 60 * 60 * 1000;
@@ -208,8 +226,8 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
         ]);
       await client.query("DELETE FROM sessions WHERE expires_at<now()");
       await client.query(
-        "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,$3)",
-        [digest(token), user.id, new Date(Date.now() + milliseconds)],
+        "INSERT INTO sessions(token_hash,user_id,expires_at,aws_session_id) VALUES($1,$2,$3,$4)",
+        [digest(token), user.id, new Date(Date.now() + milliseconds), awsSession],
       );
     });
     response.cookie(cookieName, token, {
@@ -227,7 +245,6 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
     legacyHeaders: false,
     message: { error: "Too many sign-in attempts. Please try again later." },
   });
-  const awsSso = options.portfolioMode ? null : awsSsoConfig();
   const awsCookieName = cookieName + "_aws_login";
   const awsCookie = {
     httpOnly: true,
@@ -255,20 +272,20 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
 
     response.setHeader("Referrer-Policy", "no-referrer");
     const [storedState, verifier] = (cookieValue(request, awsCookieName) ?? "").split(".");
-    const input = z.object({ state: awsHexToken, code: awsHexToken }).safeParse(request.query);
+    const input = z.object({ state: awsHexToken, code: awsHandoffCode }).safeParse(request.query);
     if (!input.success || input.data.state !== storedState || !awsHexToken.safeParse(verifier).success) {
       throw new ApiError(400, "This AWS sign-in request expired. Open TaraSibale again from AWS.");
     }
 
     response.clearCookie(awsCookieName, awsCookie);
-    const linkedId = await exchangeAwsCode(awsSso, input.data.code, verifier!);
-    if (!linkedId) throw new ApiError(403, "AWS sign-in could not verify a linked TaraSibale account.");
+    const linkedAccount = await exchangeAwsCode(awsSso, input.data.code, verifier!);
+    if (!linkedAccount) throw new ApiError(403, "AWS sign-in could not verify a linked TaraSibale account.");
 
-    const result = await pool.query<UserRow>("SELECT * FROM users WHERE id=$1", [linkedId]);
+    const result = await pool.query<UserRow>("SELECT * FROM users WHERE id=$1", [linkedAccount.userId]);
     const user = result.rows[0];
     if (!user) throw new ApiError(403, "The linked TaraSibale account is unavailable.");
 
-    await issueSession(request, response, user);
+    await issueSession(request, response, user, false, linkedAccount.session);
     response.redirect(303, "/");
   });
 

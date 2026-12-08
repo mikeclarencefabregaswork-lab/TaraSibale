@@ -31,7 +31,7 @@ test('a fresh database uses the current baseline and skips legacy SQL', async ()
   await admin.query(`CREATE SCHEMA "${schema}"`)
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, options: `-c search_path=${schema},public` })
   try {
-    assert.deepEqual(await migrate(pool), [{ name: '012_baseline.sql', action: 'Applied' }])
+    assert.deepEqual(await migrate(pool), [{ name: '012_baseline.sql', action: 'Applied' }, { name: '013_aws_session_link.sql', action: 'Applied' }])
     assert.deepEqual(await migrate(pool), [])
     const { rows } = await pool.query("SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() ORDER BY table_name")
     assert.ok(!rows.some(row => row.table_name === 'resources'))
@@ -104,6 +104,7 @@ test('real PostgreSQL API: accounts, isolation, permissions, reviews and booking
       assert.deepEqual(await migrate(pool), [
         { name: split, action: 'Applied' },
         { name: '012_baseline.sql', action: 'Recorded' },
+        { name: '013_aws_session_link.sql', action: 'Applied' },
       ])
       assert.deepEqual(await migrate(pool), [])
       assert.equal((await pool.query("SELECT to_regclass('resources') AS relation")).rows[0].relation, null)
