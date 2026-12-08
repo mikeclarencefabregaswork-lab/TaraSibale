@@ -11,6 +11,7 @@
   },
   "scripts": {
     "dev": "concurrently -k -n frontend,backend -c cyan,green \"npm run dev --workspace Frontend\" \"npm run dev --workspace Backend\"",
+    "dev:aws": "concurrently -k -n frontend,backend -c cyan,green \"VITE_PORTFOLIO_MODE=false API_PROXY_TARGET=http://127.0.0.1:3002 npm run dev --workspace Frontend -- --host localhost --port 5174\" \"PORTFOLIO_MODE=false HOST=127.0.0.1 PORT=3002 APP_ORIGIN=http://localhost:5174 TARASIBALE_SESSION_COOKIE=tarasibale_aws_session npm run dev --workspace Backend\"",
     "build": "npm run build --workspaces",
     "typecheck": "npm run typecheck --workspaces",
     "lint": "npm run lint --workspaces",

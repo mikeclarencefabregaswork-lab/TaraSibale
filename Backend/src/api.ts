@@ -10,6 +10,7 @@ import type { Pool, PoolClient } from "pg";
 import { rateLimit } from "express-rate-limit";
 import { z, ZodError } from "zod";
 import { hashPassword, verifyPassword } from "./auth.js";
+import { awsCodeChallenge, awsHexToken, awsSsoConfig, exchangeAwsCode } from "./awsSso.js";
 import * as v from "./validation.js";
 import { createPublishingLimit } from "./publishing.js";
 import { portfolioCatalog } from "./portfolio.js";
@@ -39,15 +40,14 @@ class ApiError extends Error {
     super(message);
   }
 }
-const cookieName = "tarasibale_session";
 const digest = (token: string) =>
   createHash("sha256").update(token).digest("hex");
-const tokenFrom = (request: Request) =>
+const cookieValue = (request: Request, name: string) =>
   request.headers.cookie
     ?.split(";")
     .map((value) => value.trim())
-    .find((value) => value.startsWith(cookieName + "="))
-    ?.slice(cookieName.length + 1);
+    .find((value) => value.startsWith(name + "="))
+    ?.slice(name.length + 1);
 const userFrom = (response: Response) => response.locals.user as UserRow;
 const profile = (user: UserRow) => ({
   id: user.id,
@@ -120,6 +120,8 @@ export interface ApiOptions {
 }
 
 export function createApi(pool: Pool, options: ApiOptions = {}) {
+  const cookieName = process.env.TARASIBALE_SESSION_COOKIE || "tarasibale_session";
+  const tokenFrom = (request: Request) => cookieValue(request, cookieName);
   const appOrigin = options.appOrigin ?? process.env.APP_ORIGIN;
   const secureCookies = options.secureCookies ?? process.env.NODE_ENV === "production";
   const api = Router();
@@ -225,6 +227,51 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
     legacyHeaders: false,
     message: { error: "Too many sign-in attempts. Please try again later." },
   });
+  const awsSso = options.portfolioMode ? null : awsSsoConfig();
+  const awsCookieName = cookieName + "_aws_login";
+  const awsCookie = {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: secureCookies,
+    path: "/api/auth/aws",
+  };
+
+  api.get("/auth/aws/start", authLimit, (_request, response) => {
+    if (!awsSso) throw new ApiError(404, "AWS sign-in is unavailable");
+
+    const state = randomBytes(32).toString("hex");
+    const verifier = randomBytes(32).toString("hex");
+    const destination = new URL("/sso/tarasibale/authorize", awsSso.base);
+    destination.searchParams.set("state", state);
+    destination.searchParams.set("challenge", awsCodeChallenge(verifier));
+
+    response.cookie(awsCookieName, `${state}.${verifier}`, { ...awsCookie, maxAge: 5 * 60_000 });
+    response.setHeader("Referrer-Policy", "no-referrer");
+    response.redirect(303, destination.href);
+  });
+
+  api.get("/auth/aws/callback", authLimit, async (request, response) => {
+    if (!awsSso) throw new ApiError(404, "AWS sign-in is unavailable");
+
+    response.setHeader("Referrer-Policy", "no-referrer");
+    const [storedState, verifier] = (cookieValue(request, awsCookieName) ?? "").split(".");
+    const input = z.object({ state: awsHexToken, code: awsHexToken }).safeParse(request.query);
+    if (!input.success || input.data.state !== storedState || !awsHexToken.safeParse(verifier).success) {
+      throw new ApiError(400, "This AWS sign-in request expired. Open TaraSibale again from AWS.");
+    }
+
+    response.clearCookie(awsCookieName, awsCookie);
+    const linkedId = await exchangeAwsCode(awsSso, input.data.code, verifier!);
+    if (!linkedId) throw new ApiError(403, "AWS sign-in could not verify a linked TaraSibale account.");
+
+    const result = await pool.query<UserRow>("SELECT * FROM users WHERE id=$1", [linkedId]);
+    const user = result.rows[0];
+    if (!user) throw new ApiError(403, "The linked TaraSibale account is unavailable.");
+
+    await issueSession(request, response, user);
+    response.redirect(303, "/");
+  });
+
   const publishingLimit = createPublishingLimit();
   api.get("/auth/me", (_request, response) => {
     response.json(response.locals.user ? profile(userFrom(response)) : null);
