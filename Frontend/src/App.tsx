@@ -9,7 +9,7 @@ import { toast } from "./toastStore";
 import { ToastViewport } from "./components/ToastViewport";
 import { PageSkeleton } from "./components/Skeletons";
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { api, errorText } from "./api";
+import { accountChangedEvent, api, errorText } from "./api";
 
 import { BottomNavBar } from "./components/BottomNavBar";
 import {
@@ -36,6 +36,7 @@ import {
   AppNotification,
   Attraction,
   BookingRecord,
+  BookingRequest,
   FerryRoute,
   GroupMessage,
   Review,
@@ -114,6 +115,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const currentUserId = useRef<string | undefined>(undefined);
   const authGeneration = useRef(0);
+  const logoutPending = useRef(false);
   useEffect(() => {
     currentUserId.current = currentUser?.id;
   }, [currentUser?.id]);
@@ -270,10 +272,10 @@ export default function App() {
           cultureItems: CultureItem[];
           hikingTrails: HikingTrail[];
           socialPosts: SocialPost[];
-        }>("/api/catalog"),
+        }>("/api/catalog", undefined, "GET", currentUser ? owner : undefined),
         api<Review[]>("/api/reviews"),
         currentUser?.role === "admin"
-          ? api<SystemPermissions>("/api/admin/permissions")
+          ? api<SystemPermissions>("/api/admin/permissions", undefined, "GET", owner)
           : Promise.resolve(DEFAULT_SYSTEM_PERMISSIONS),
       ]);
       if (!isCurrent()) return;
@@ -316,18 +318,51 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
+    const reloadIfCurrent = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === (currentUserId.current ?? ""))
+        window.location.reload();
+    };
+    const checkSession = async () => {
+      if (PORTFOLIO_MODE || !stateReady) return;
+      const generation = authGeneration.current;
+      try {
+        const response = await fetch("/api/auth/me", { credentials: "same-origin", cache: "no-store" });
+        if (!response.ok) return;
+        const user: UserProfile | null = await response.json();
+        if (generation === authGeneration.current && user?.id !== currentUserId.current)
+          window.location.reload();
+      } catch {
+        // An unavailable session check does not establish an account change.
+      }
+    };
+    const checkRestoredPage = (event: PageTransitionEvent) => {
+      if (event.persisted) void checkSession();
+    };
+    window.addEventListener(accountChangedEvent, reloadIfCurrent);
+    window.addEventListener("focus", checkSession);
+    window.addEventListener("pageshow", checkRestoredPage);
+    return () => {
+      window.removeEventListener(accountChangedEvent, reloadIfCurrent);
+      window.removeEventListener("focus", checkSession);
+      window.removeEventListener("pageshow", checkRestoredPage);
+    };
+  }, [stateReady]);
+  useEffect(() => {
     if (!currentUser) return;
     const owner = currentUser.id;
     let active = true;
     api<
       SavedState & {
+        user: UserProfile;
         bookings: BookingRecord[];
         groupMessages: GroupMessage[];
         verificationApplicants: VerificationApplicant[];
       }
-    >("/api/bootstrap")
+    >("/api/bootstrap", undefined, "GET", owner)
       .then((data) => {
         if (active && currentUserId.current === owner) {
+          if (data.user?.id !== owner)
+            throw new Error("Your signed-in account changed. Reload to continue.");
           setSavedState({
             notifications: data.notifications,
             documents: data.documents,
@@ -353,7 +388,7 @@ export default function App() {
       const owner = currentUser?.id;
       await refreshCatalog();
       if (owner && currentUserId.current === owner) {
-        const messages = await api<GroupMessage[]>("/api/group-chat");
+        const messages = await api<GroupMessage[]>("/api/group-chat", undefined, "GET", owner);
         if (currentUserId.current === owner) setGroupMessages(messages);
       }
       setLastRefreshedAt(new Date().toLocaleTimeString());
@@ -369,7 +404,7 @@ export default function App() {
     accommodations?: Accommodation[];
     ferryRoutes?: FerryRoute[];
   }) => {
-    await api("/api/admin/catalog", updates, "PUT");
+    await api("/api/admin/catalog", updates, "PUT", currentUser?.id ?? "");
     await refreshCatalog();
   };
   const handleUpdateFerryStatus = async (
@@ -460,15 +495,38 @@ export default function App() {
     currentUserId.current = user.id;
     setStateReady(false);
     setSavedState(emptyUserState());
+    setUserBookings([]);
+    setGroupMessages([]);
+    setVerificationApplicants([]);
+    setSystemPermissions(DEFAULT_SYSTEM_PERMISSIONS);
     setCurrentUser(user);
     setIsAuthModalOpen(false);
     setApiError(null);
     showToastNotification(`Signed in as ${user.name}`);
   };
   const handleLogout = async () => {
+    if (logoutPending.current) return;
+    logoutPending.current = true;
+    const owner = currentUser?.id ?? "";
     try {
-      if (currentUser && stateReady) await flushSavedState();
-      await api("/api/auth/logout", {});
+      if (currentUser && stateReady) {
+        let timeout: number | undefined;
+        try {
+          await Promise.race([
+            flushSavedState(),
+            new Promise<never>((_resolve, reject) => {
+              timeout = window.setTimeout(() => reject(new Error("Save timed out")), 5000);
+            }),
+          ]);
+        } catch {
+          toast.error("Your latest changes could not be saved before signing out.");
+        } finally {
+          window.clearTimeout(timeout);
+        }
+      }
+      if ((currentUserId.current ?? "") !== owner) return;
+      await api("/api/auth/logout", {}, "POST", owner);
+      if ((currentUserId.current ?? "") !== owner) return;
       authGeneration.current += 1;
       currentUserId.current = undefined;
       setStateReady(false);
@@ -476,12 +534,15 @@ export default function App() {
       setUserBookings([]);
       setGroupMessages([]);
       setVerificationApplicants([]);
+      setSystemPermissions(DEFAULT_SYSTEM_PERMISSIONS);
       setSavedState(emptyUserState());
       setStateReady(true);
+      setApiError(null);
       showToastNotification("You have signed out.");
-      await refreshCatalog();
     } catch (error) {
       setApiError(errorText(error));
+    } finally {
+      logoutPending.current = false;
     }
   };
 
@@ -489,7 +550,7 @@ export default function App() {
 
   const handleAddReview = async (review: Review) => {
     const owner = currentUser?.id;
-    const saved = await api<Review>("/api/reviews", review);
+    const saved = await api<Review>("/api/reviews", review, "POST", owner ?? "");
     if (currentUserId.current !== owner)
       throw new Error(
         "The account changed. Refresh the community feed to view this review.",
@@ -498,20 +559,24 @@ export default function App() {
     toast.success("Your review was published.");
     return saved;
   };
-  const handleAddBooking = async (booking: BookingRecord) => {
+  const handleAddBooking = async (booking: BookingRequest) => {
     const owner = currentUser?.id;
-    const saved = await api<BookingRecord>("/api/bookings", booking);
+    const saved = await api<BookingRecord>("/api/bookings", booking, "POST", owner ?? "");
     if (currentUserId.current !== owner)
       throw new Error(
         "The account changed. Sign in again to view this reservation.",
       );
-    setUserBookings((old) => [saved, ...old]);
+    setUserBookings((old) =>
+      old.some((record) => record.id === saved.id) ? old : [saved, ...old],
+    );
     toast.success(
       `Reservation ${saved.status.toLowerCase()}: ${saved.accommodationName}`,
     );
-    updateNotifications((old) => [
-      {
-        id: `booking-${saved.id}`,
+    const notificationId = `booking-${saved.id}`;
+    updateNotifications((old) => {
+      if (old.some((notification) => notification.id === notificationId)) return old;
+      return [{
+        id: notificationId,
         category: "personal",
         type: "booking",
         title: `Reservation: ${saved.accommodationName}`,
@@ -519,9 +584,8 @@ export default function App() {
         timestamp: saved.createdAt,
         read: false,
         actionTab: "stay",
-      },
-      ...old,
-    ]);
+      }, ...old];
+    });
     return saved;
   };
   const handleSendGroupMessage = async (text: string) => {
@@ -529,14 +593,14 @@ export default function App() {
     const message = await api<GroupMessage>("/api/group-chat", {
       text,
       groupId: "group-101",
-    });
+    }, "POST", owner ?? "");
     if (currentUserId.current !== owner) return;
     setGroupMessages((old) => [...old, message]);
     toast.success("Message sent.");
   };
   const handleAddPost = async (post: Pick<SocialPost, "caption" | "location" | "image">) => {
     const owner = currentUser?.id;
-    const saved = await api<SocialPost>("/api/social-posts", post);
+    const saved = await api<SocialPost>("/api/social-posts", post, "POST", owner ?? "");
     if (currentUserId.current !== owner)
       throw new Error(
         "The account changed. Refresh the community feed to view this post.",
@@ -568,11 +632,11 @@ export default function App() {
       );
   };
   const handleUpdateVerificationApplicants = async (items: VerificationApplicant[]) => {
-    await api("/api/admin/verifications", items, "PUT");
+    await api("/api/admin/verifications", items, "PUT", currentUser?.id ?? "");
     setVerificationApplicants(items);
   };
   const handleUpdateSystemPermissions = async (permissions: SystemPermissions) => {
-    await api("/api/admin/permissions", permissions, "PUT");
+    await api("/api/admin/permissions", permissions, "PUT", currentUser?.id ?? "");
     setSystemPermissions(permissions);
   };
 

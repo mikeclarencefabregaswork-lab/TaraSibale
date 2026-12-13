@@ -13,13 +13,13 @@ import {
 } from "lucide-react";
 import React, { useRef, useState } from "react";
 import { errorText } from "../api";
-import { Accommodation, BookingRecord } from "../types";
+import { Accommodation, BookingRecord, BookingRequest } from "../types";
 import { AccommodationsGridSkeleton } from "./Skeletons";
 
 interface BookingSectionProps {
   accommodations: Accommodation[];
   isDarkMode: boolean;
-  onAddBooking: (booking: BookingRecord) => Promise<BookingRecord>;
+  onAddBooking: (booking: BookingRequest) => Promise<BookingRecord>;
   userBookings: BookingRecord[];
   isLoading?: boolean;
 }
@@ -36,6 +36,7 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
   );
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const bookingAttempt = useRef<{ details: string; key: string } | null>(null);
   const [filterType, setFilterType] = useState<string>("all");
   const filterRowRef = useRef<HTMLDivElement>(null);
   const [activeStayModal, setActiveStayModal] = useState<Accommodation | null>(
@@ -105,25 +106,24 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
     setError(null);
     setSubmitting(true);
 
-    const total = calculateTotal(activeStayModal);
-    const newBooking: BookingRecord = {
-      id: "pending-server-confirmation",
+    const booking = {
       accommodationId: activeStayModal.id,
-      accommodationName: activeStayModal.name,
-      guestName: guestName || "Island Explorer",
-      guestEmail: guestEmail || "traveler@example.com",
-      phone: phone || "+63 917 123 4567",
+      guestName: guestName.trim(),
+      guestEmail: guestEmail.trim().toLowerCase(),
+      phone: phone.trim(),
       checkIn,
       checkOut,
       guestsCount,
       roomType: selectedRoom || activeStayModal.roomTypes[0] || "Standard Room",
-      totalAmount: total,
-      status: "CONFIRMED",
-      createdAt: new Date().toISOString(),
     };
 
     try {
-      const saved = await onAddBooking(newBooking);
+      const details = JSON.stringify(booking);
+      if (bookingAttempt.current?.details !== details) {
+        bookingAttempt.current = { details, key: crypto.randomUUID() };
+      }
+      const saved = await onAddBooking({ ...booking, idempotencyKey: bookingAttempt.current.key });
+      bookingAttempt.current = null;
       setConfirmedVoucher(saved);
       setActiveStayModal(null);
     } catch (error) {

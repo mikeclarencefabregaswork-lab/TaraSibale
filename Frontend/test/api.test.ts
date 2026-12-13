@@ -67,3 +67,15 @@ test("private autosaves carry the initiating account identity alongside the sess
   };
   await api("/api/user-state", { documents: [] }, "PUT", "account-a");
 });
+
+test("private GETs and guest actions carry the account the page expects", async () => {
+  const accounts: (string | null)[] = [];
+  globalThis.fetch = async (_url, options) => {
+    accounts.push(new Headers(options?.headers).get("X-TaraSibale-User-Id"));
+    return new Response(JSON.stringify({}));
+  };
+  await api("/api/bootstrap", undefined, "GET", "account-a");
+  await api("/api/reviews", {}, "POST", "");
+  await api("/api/auth/me");
+  assert.deepEqual(accounts, ["account-a", "", null]);
+});

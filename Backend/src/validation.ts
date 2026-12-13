@@ -29,6 +29,7 @@ const date = z.iso.date();
 export const booking = z
   .object({
     accommodationId: text(100),
+    idempotencyKey: z.uuid().transform((value) => value.toLowerCase()).optional(),
     guestName: text(120),
     guestEmail: email,
     phone: text(50),
@@ -40,12 +41,6 @@ export const booking = z
   .refine(
     (value) => value.checkOut > value.checkIn,
     "Check-out must be after check-in",
-  )
-  .refine(
-    (value) =>
-      value.checkIn >=
-      new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }),
-    "Check-in cannot be in the past",
   );
 export const message = z.object({
   text: text(4000),

@@ -32,10 +32,12 @@ interface UserRow {
   created_at: Date;
   password_hash: string;
 }
+type SessionUserRow = UserRow & { aws_session_id: string | null };
 class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    public code?: string,
   ) {
     super(message);
   }
@@ -49,6 +51,16 @@ const cookieValue = (request: Request, name: string) =>
     .find((value) => value.startsWith(name + "="))
     ?.slice(name.length + 1);
 const userFrom = (response: Response) => response.locals.user as UserRow;
+const assertExpectedAccount = (request: Request, user?: UserRow) => {
+  const expected = request.get("X-TaraSibale-User-Id");
+  if (expected !== undefined && expected !== (user?.id ?? "")) {
+    throw new ApiError(
+      409,
+      "Your signed-in account changed. Reload to continue.",
+      "ACCOUNT_CHANGED",
+    );
+  }
+};
 const profile = (user: UserRow) => ({
   id: user.id,
   name: user.name,
@@ -121,7 +133,10 @@ export interface ApiOptions {
 
 export function createApi(pool: Pool, options: ApiOptions = {}) {
   const cookieName = process.env.TARASIBALE_SESSION_COOKIE || "tarasibale_session";
-  const tokenFrom = (request: Request) => cookieValue(request, cookieName);
+  const tokenFrom = (request: Request) => {
+    const token = cookieValue(request, cookieName);
+    return token && /^[0-9a-f]{64}$/.test(token) ? token : undefined;
+  };
   const appOrigin = options.appOrigin ?? process.env.APP_ORIGIN;
   const secureCookies = options.secureCookies ?? process.env.NODE_ENV === "production";
   const awsSso = options.portfolioMode ? null : awsSsoConfig();
@@ -154,28 +169,44 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
   api.use(async (request, response, next) => {
     if (options.portfolioMode) { next(); return; }
     const token = tokenFrom(request);
-    if (token && /^[0-9a-f]{64}$/.test(token)) {
-      const result = await pool.query<UserRow & { aws_session_id: string | null }>(
+    if (token) {
+      const result = await pool.query<SessionUserRow>(
         "SELECT u.*, s.aws_session_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()",
         [digest(token)],
       );
-      const user = result.rows[0];
-      if (user?.aws_session_id) {
-        if (!awsSso) throw new ApiError(503, "AWS sign-in is temporarily unavailable.");
-        let active: boolean;
-        try {
-          active = await awsSessionIsActive(awsSso, user.aws_session_id);
-        } catch {
-          throw new ApiError(503, "AWS sign-in is temporarily unavailable.");
-        }
-        if (!active) {
-          await pool.query("DELETE FROM sessions WHERE token_hash=$1", [digest(token)]);
-          response.clearCookie(cookieName, { path: "/api", httpOnly: true, sameSite: "lax", secure: secureCookies });
-          next();
-          return;
-        }
+      response.locals.user = result.rows[0];
+    }
+    assertExpectedAccount(request, response.locals.user);
+    next();
+  });
+  const clearSessionCookie = (response: Response) =>
+    response.clearCookie(cookieName, {
+      path: "/api", httpOnly: true, sameSite: "lax", secure: secureCookies,
+    });
+  // Local logout must remain available when the upstream identity service is down.
+  api.post("/auth/logout", async (request, response) => {
+    const token = tokenFrom(request);
+    if (token)
+      await pool.query("DELETE FROM sessions WHERE token_hash=$1", [digest(token)]);
+    clearSessionCookie(response).sendStatus(204);
+  });
+  api.use(async (request, response, next) => {
+    const user: SessionUserRow | undefined = response.locals.user;
+    const linkedSession = user?.aws_session_id;
+    if (linkedSession) {
+      if (!awsSso) throw new ApiError(503, "AWS sign-in is temporarily unavailable.");
+      let active: boolean;
+      try {
+        active = await awsSessionIsActive(awsSso, linkedSession);
+      } catch {
+        throw new ApiError(503, "AWS sign-in is temporarily unavailable.");
       }
-      response.locals.user = user;
+      if (!active) {
+        await pool.query("DELETE FROM sessions WHERE token_hash=$1", [digest(tokenFrom(request)!)]);
+        clearSessionCookie(response);
+        response.locals.user = undefined;
+        assertExpectedAccount(request);
+      }
     }
     next();
   });
@@ -197,14 +228,14 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
       return next(new ApiError(403, "Administrator access is required"));
     next();
   };
-  async function settings() {
-    const result = await pool.query("SELECT data FROM settings WHERE key=$1", [
+  async function settings(database: Pool | PoolClient = pool) {
+    const result = await database.query("SELECT data FROM settings WHERE key=$1", [
       "permissions",
     ]);
     return v.permissions.parse(result.rows[0]?.data ?? defaults);
   }
-  async function feature(key: keyof typeof defaults) {
-    const permissions = await settings();
+  async function feature(key: keyof typeof defaults, database?: PoolClient) {
+    const permissions = await settings(database);
     if (permissions.maintenanceMode || !permissions[key])
       throw new ApiError(403, "This feature is currently unavailable");
     return permissions;
@@ -220,7 +251,7 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
     const milliseconds = (remember ? 30 : 1) * 24 * 60 * 60 * 1000;
     const oldToken = tokenFrom(request);
     await transaction(pool, async (client) => {
-      if (oldToken && /^[0-9a-f]{64}$/.test(oldToken))
+      if (oldToken)
         await client.query("DELETE FROM sessions WHERE token_hash=$1", [
           digest(oldToken),
         ]);
@@ -351,20 +382,6 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
     await issueSession(request, response, user, input.rememberMe);
     response.json(profile(user));
   });
-  api.post("/auth/logout", async (request, response) => {
-    const token = tokenFrom(request);
-    if (token && /^[0-9a-f]{64}$/.test(token))
-      await pool.query("DELETE FROM sessions WHERE token_hash=$1", [
-        digest(token),
-      ]);
-    response.clearCookie(cookieName, {
-      path: "/api",
-      httpOnly: true,
-      sameSite: "lax",
-      secure: secureCookies,
-    });
-    response.sendStatus(204);
-  });
   async function socialPosts(userId?: string) {
     const rows = await pool.query(
       `SELECT ${publicPostData} AS data, (SELECT count(*)::int FROM social_likes l WHERE l.post_id=p.id) AS likes,
@@ -383,7 +400,7 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
         `${catalogEntries()} ORDER BY id`,
       ),
       options.portfolioMode ? Promise.resolve([]) : socialPosts(response.locals.user?.id),
-      pool.query(
+      options.portfolioMode ? Promise.resolve({ rows: [] }) : pool.query(
         "SELECT target_id,target_kind,count(*)::int AS count,round(avg((data->>'rating')::numeric),1)::float8 AS rating FROM reviews GROUP BY target_kind,target_id",
       ),
     ]);
@@ -461,16 +478,6 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
     });
   });
   api.put("/user-state", requireUser, async (request, response) => {
-    const expectedUserId = request.get("X-TaraSibale-User-Id");
-    if (
-      expectedUserId !== undefined &&
-      expectedUserId !== userFrom(response).id
-    ) {
-      throw new ApiError(
-        409,
-        "Your signed-in account changed in another tab. Reload before saving.",
-      );
-    }
     const input = v.userState.parse(request.body);
     if (input.documents !== undefined) await feature("enableCloudVault");
     const fields = [
@@ -553,9 +560,29 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
     response.json(await readBookings(userFrom(response).id));
   });
   api.post("/bookings", requireUser, async (request, response) => {
-    const permissions = await feature("enableHomestayBooking");
-    const input = v.booking.parse(request.body);
+    const { idempotencyKey, ...input } = v.booking.parse(request.body);
+    const userId = userFrom(response).id;
+    const requestHash = idempotencyKey ? digest(JSON.stringify(input)) : null;
     const result = await transaction(pool, async (client) => {
+      if (idempotencyKey) {
+        // Serialize same-key retries even when their requested listings differ.
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+          JSON.stringify([userId, idempotencyKey]),
+        ]);
+        const previous = await client.query(
+          "SELECT data, request_hash FROM bookings WHERE user_id=$1 AND idempotency_key=$2",
+          [userId, idempotencyKey],
+        );
+        const saved = previous.rows[0];
+        if (saved) {
+          if (saved.request_hash !== requestHash)
+            throw new ApiError(409, "This booking request was already used for different details.");
+          return { data: saved.data, status: 200 };
+        }
+      }
+      const permissions = await feature("enableHomestayBooking", client);
+      if (input.checkIn < new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }))
+        throw new ApiError(400, "Check-in cannot be in the past");
       const target = await client.query(
         `SELECT data FROM accommodations WHERE id=$1 AND ${activeCatalogEntry} FOR UPDATE`,
         [input.accommodationId],
@@ -617,10 +644,10 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
         createdAt: new Date().toISOString(),
       };
       await client.query(
-        "INSERT INTO bookings(id,user_id,accommodation_id,check_in,check_out,guests_count,room_type,total_amount,status,data) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+        "INSERT INTO bookings(id,user_id,accommodation_id,check_in,check_out,guests_count,room_type,total_amount,status,data,idempotency_key,request_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
         [
           data.id,
-          userFrom(response).id,
+          userId,
           input.accommodationId,
           input.checkIn,
           input.checkOut,
@@ -629,11 +656,13 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
           totalAmount,
           data.status,
           data,
+          idempotencyKey ?? null,
+          requestHash,
         ],
       );
-      return data;
+      return { data, status: 201 };
     });
-    response.status(201).json(result);
+    response.status(result.status).json(result.data);
   });
   api.get("/group-chat", requireUser, async (request, response) => {
     response.json(
@@ -856,7 +885,10 @@ export function createApi(pool: Pool, options: ApiOptions = {}) {
         return;
       }
       if (error instanceof ApiError) {
-        response.status(error.status).json({ error: error.message });
+        response.status(error.status).json({
+          error: error.message,
+          ...(error.code ? { code: error.code } : {}),
+        });
         return;
       }
       const code = (error as { code?: string }).code;

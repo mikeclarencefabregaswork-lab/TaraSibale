@@ -2,7 +2,7 @@ import React, { lazy, Suspense } from "react";
 import { Hero } from "./Hero";
 import { AttractionsSection } from "./AttractionsSection";
 import { BookingSection } from "./BookingSection";
-import type { Accommodation, Attraction, BookingRecord, CultureItem, FerryRoute, GroupMessage, HikingTrail, Review, SocialPost, SystemPermissions, UserProfile, VerificationApplicant } from "../types";
+import type { Accommodation, Attraction, BookingRecord, BookingRequest, CultureItem, FerryRoute, GroupMessage, HikingTrail, Review, SocialPost, SystemPermissions, UserProfile, VerificationApplicant } from "../types";
 
 const AuthPage = lazy(() => import("./AuthPage").then(module => ({ default: module.AuthPage })));
 const ReviewSystem = lazy(() => import("./ReviewSystem").then(module => ({ default: module.ReviewSystem })));
@@ -58,7 +58,7 @@ interface AppRoutesProps {
   isLoadingContent: boolean;
   accommodations: Accommodation[];
   currentUser: UserProfile | null;
-  handleAddBooking: (booking: BookingRecord) => Promise<BookingRecord>;
+  handleAddBooking: (booking: BookingRequest) => Promise<BookingRecord>;
   userBookings: BookingRecord[];
   preSelectedReviewTarget: string | null;
   reviews: Review[];
@@ -143,6 +143,7 @@ export function AppRoutes({
     isDarkMode={isDarkMode}
     onAddReview={handleAddReview}
     onUpdateReview={handleUpdateReview}
+    userId={currentUser?.id}
     preSelectedTargetId={preSelectedReviewTarget}
   />);
   switch (activeTab) {
@@ -218,6 +219,7 @@ export function AppRoutes({
         isDarkMode={isDarkMode}
         onAddPost={handleAddPost}
         onUpdatePost={handleUpdatePost}
+        userId={currentUser?.id}
       />);
     case "reviews":
       return (reviewContent);

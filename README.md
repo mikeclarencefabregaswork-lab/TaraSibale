@@ -45,6 +45,8 @@ npm run admin:promote -- your-email@example.com
 
 Full mode supports account saves, reviews, travel groups, [community posts with optional photos](docs/community-post-images.md), and private documents. The booking flow creates local records for bookable test data. The sourced lodgings are reference listings, and no payment, email, or external reservation service is connected. Keep portfolio mode enabled for public demonstrations.
 
+For a full-mode API behind a reverse proxy, set `TRUSTED_PROXY_CIDRS` to the comma-separated IP addresses or CIDRs of the verified proxy hops so authentication quotas use the client IP. Configure the proxy to supply the actual client IP in `X-Forwarded-For`. Leave the setting unset for direct connections. [Express proxy guidance](https://expressjs.com/en/guide/behind-proxies/)
+
 ## Workspace and checks
 
 | Path | Purpose |

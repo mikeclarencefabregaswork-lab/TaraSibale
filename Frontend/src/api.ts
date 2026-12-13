@@ -1,5 +1,9 @@
 import { toast } from "./toastStore";
 
+export const accountChangedEvent = "tarasibale:account-changed";
+const accountHeader = (expectedUserId?: string): Record<string, string> =>
+  expectedUserId === undefined ? {} : { "X-TaraSibale-User-Id": expectedUserId };
+
 /** Shared by normal mutations and page-exit saves so owner binding cannot drift. */
 export function jsonRequest(
   body: unknown,
@@ -11,7 +15,7 @@ export function jsonRequest(
     method,
     headers: {
       "Content-Type": "application/json",
-      ...(expectedUserId ? { "X-TaraSibale-User-Id": expectedUserId } : {}),
+      ...accountHeader(expectedUserId),
     },
     body: JSON.stringify(body),
   };
@@ -27,11 +31,14 @@ export async function api<T>(
     const response = await fetch(
       path,
       body === undefined
-        ? { credentials: "same-origin" }
+        ? { credentials: "same-origin", headers: accountHeader(expectedUserId) }
         : jsonRequest(body, method, expectedUserId),
     );
     if (!response.ok) {
       const data = await response.json().catch(() => null);
+      if (response.status === 409 && data?.code === "ACCOUNT_CHANGED" && expectedUserId !== undefined && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent(accountChangedEvent, { detail: expectedUserId }));
+      }
       throw new Error(
         data?.error ||
           data?.message ||

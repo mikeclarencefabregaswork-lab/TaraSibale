@@ -6,10 +6,12 @@ import { createApi, type ApiOptions } from "./api.js";
 export function createApp(
   checkDatabase: () => Promise<void>,
   database?: Pool,
-  options: ApiOptions = {},
+  options: ApiOptions & { trustedProxyCidrs?: string } = {},
 ) {
   const app = express();
   app.disable("x-powered-by");
+  const trustedProxies = (options.trustedProxyCidrs ?? process.env.TRUSTED_PROXY_CIDRS)?.trim();
+  if (trustedProxies) app.set("trust proxy", trustedProxies);
   app.use((_request, response, next) => {
     response.set(securityHeaders);
     next();

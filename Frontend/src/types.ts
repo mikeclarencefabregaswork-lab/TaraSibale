@@ -245,6 +245,10 @@ export interface BookingRecord {
   createdAt: string;
 }
 
+export type BookingRequest = Pick<BookingRecord,
+  "accommodationId" | "guestName" | "guestEmail" | "phone" | "checkIn" | "checkOut" | "guestsCount" | "roomType"
+> & { idempotencyKey: string };
+
 export interface ChecklistItem {
   id: string;
   text: string;

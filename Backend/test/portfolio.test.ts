@@ -134,10 +134,12 @@ test("portfolio catalog ignores pre-existing session cookies and never reads pub
     );
     assert.deepEqual(catalog.socialPosts, []);
     assert.equal(Object.hasOwn(catalog, "systemPermissions"), false);
-    assert.equal(queries.length, 2);
+    assert.equal(catalog.attractions[0].rating, 0);
+    assert.equal(catalog.attractions[0].reviewCount, 0);
+    assert.equal(queries.length, 1);
     assert.ok(
       queries.every(
-        (sql) => !/sessions|social_posts|user_state|bookings/.test(sql),
+        (sql) => !/sessions|social_posts|user_state|bookings|reviews/.test(sql),
       ),
     );
   } finally {

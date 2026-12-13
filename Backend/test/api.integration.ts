@@ -31,7 +31,11 @@ test('a fresh database uses the current baseline and skips legacy SQL', async ()
   await admin.query(`CREATE SCHEMA "${schema}"`)
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, options: `-c search_path=${schema},public` })
   try {
-    assert.deepEqual(await migrate(pool), [{ name: '012_baseline.sql', action: 'Applied' }, { name: '013_aws_session_link.sql', action: 'Applied' }])
+    assert.deepEqual(await migrate(pool), [
+      { name: '012_baseline.sql', action: 'Applied' },
+      { name: '013_aws_session_link.sql', action: 'Applied' },
+      { name: '014_booking_idempotency.sql', action: 'Applied' },
+    ])
     assert.deepEqual(await migrate(pool), [])
     const { rows } = await pool.query("SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() ORDER BY table_name")
     assert.ok(!rows.some(row => row.table_name === 'resources'))
@@ -105,6 +109,7 @@ test('real PostgreSQL API: accounts, isolation, permissions, reviews and booking
         { name: split, action: 'Applied' },
         { name: '012_baseline.sql', action: 'Recorded' },
         { name: '013_aws_session_link.sql', action: 'Applied' },
+        { name: '014_booking_idempotency.sql', action: 'Applied' },
       ])
       assert.deepEqual(await migrate(pool), [])
       assert.equal((await pool.query("SELECT to_regclass('resources') AS relation")).rows[0].relation, null)
@@ -137,8 +142,12 @@ test('real PostgreSQL API: accounts, isolation, permissions, reviews and booking
     server = createApp(async () => { await pool.query('SELECT 1') }, pool, { portfolioMode: false }).listen(0, '127.0.0.1')
     await once(server, 'listening')
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`
-    async function request(path: string, method = 'GET', body?: unknown, cookie = '', origin?: string) {
-      const response = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}), ...(origin ? { Origin: origin } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+    async function request(path: string, method = 'GET', body?: unknown, cookie = '', origin?: string, expectedUserId?: string) {
+      const headers = new Headers({ 'Content-Type': 'application/json' })
+      if (cookie) headers.set('Cookie', cookie)
+      if (origin) headers.set('Origin', origin)
+      if (expectedUserId !== undefined) headers.set('X-TaraSibale-User-Id', expectedUserId)
+      const response = await fetch(base + path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
       return { status: response.status, body: response.status === 204 ? null : await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0] ?? '', setCookie: response.headers.get('set-cookie') ?? '' }
     }
     const password = 'Integration test passphrase!'
@@ -201,6 +210,22 @@ test('real PostgreSQL API: accounts, isolation, permissions, reviews and booking
         body: JSON.stringify({ checklists: {} }),
       });
       assert.equal(valid.status, 200);
+    })
+    await t.test('account-bound reads and mutations reject a changed browser session', async () => {
+      const current = await request('/bootstrap', 'GET', undefined, owner, undefined, ownerId)
+      assert.equal(current.status, 200)
+      assert.equal(current.body.user.id, ownerId)
+      for (const [path, method, body] of [
+        ['/bootstrap', 'GET', undefined],
+        ['/bookings', 'POST', {}],
+        ['/social-posts', 'POST', {}],
+        ['/auth/logout', 'POST', {}],
+      ] as const) {
+        const rejected = await request(path, method, body, other, undefined, ownerId)
+        assert.deepEqual([rejected.status, rejected.body.code], [409, 'ACCOUNT_CHANGED'])
+      }
+      assert.equal((await request('/auth/me', 'GET', undefined, other)).status, 200)
+      assert.equal((await request('/bookings', 'POST', {}, other, undefined, '')).status, 409)
     })
     await t.test('reviews validate rating, references, and server authorship', async () => {
       const review = { targetId: 'stay-test', rating: 5, comment: 'Comfortable stay', tags: [] }
@@ -304,6 +329,18 @@ test('real PostgreSQL API: accounts, isolation, permissions, reviews and booking
       assert.equal((await request('/bookings', 'POST', secondNight, owner)).status, 201)
       assert.equal((await request('/bookings', 'POST', { ...firstNight, checkOut: '2099-02-12' }, other)).status, 201)
       assert.equal((await request('/bookings', 'POST', { ...firstNight, checkOut: '2099-02-12' }, other)).status, 409)
+    })
+    await t.test('booking retries return the same reservation, including concurrent submissions', async () => {
+      const listing = { ...stay, id: 'stay-retry', availableRoomsCount: 3 }
+      await pool.query('INSERT INTO accommodations(id,data) VALUES($1,$2)', [listing.id, listing])
+      const input = { ...booking, accommodationId: listing.id, idempotencyKey: randomUUID() }
+      const results = await Promise.all([request('/bookings', 'POST', input, owner), request('/bookings', 'POST', input, owner)])
+      assert.deepEqual(results.map(result => result.status).sort(), [200, 201])
+      assert.deepEqual(results[0]!.body, results[1]!.body)
+      assert.equal((await request('/bookings', 'POST', { ...input, guestsCount: 1 }, owner)).status, 409)
+      assert.equal((await request('/bookings', 'POST', input, other)).status, 201)
+      const saved = await request('/bookings', 'GET', undefined, owner)
+      assert.equal(saved.body.filter((record: { accommodationId: string }) => record.accommodationId === listing.id).length, 1)
     })
     await t.test('public and ordinary-user catalogs do not expose administrative settings', async () => {
       for (const cookie of ['', owner, other]) {
@@ -419,6 +456,15 @@ test('real PostgreSQL API: accounts, isolation, permissions, reviews and booking
     await t.test('logout revokes the stored session', async () => {
       assert.equal((await request('/auth/logout', 'POST', {}, owner)).status, 204)
       assert.equal((await request('/auth/me', 'GET', undefined, owner)).body, null)
+    })
+    await t.test('logout revokes an AWS-linked local session without upstream validation', async () => {
+      const { rows } = await pool.query("SELECT id FROM users WHERE email='other@example.test'")
+      const userId = rows[0]!.id
+      await pool.query('UPDATE sessions SET aws_session_id=$1 WHERE user_id=$2', ['a'.repeat(64), userId])
+      const result = await request('/auth/logout', 'POST', {}, other, undefined, userId)
+      assert.equal(result.status, 204)
+      assert.match(result.setCookie, /Max-Age=0|Expires=Thu, 01 Jan 1970/)
+      assert.equal((await request('/auth/me', 'GET', undefined, other)).body, null)
     })
   } finally {
     if (server) await new Promise<void>((resolve) => { server!.close(() => resolve()); server!.closeIdleConnections() })

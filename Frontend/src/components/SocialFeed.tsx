@@ -6,6 +6,7 @@ import { SocialPost, SocialPostDraft } from "../types";
 import { CommunityPostComposer } from "./CommunityPostComposer";
 
 interface SocialFeedProps {
+  userId?: string;
   posts: SocialPost[];
   isDarkMode: boolean;
   onUpdatePost: (post: SocialPost) => void;
@@ -17,6 +18,7 @@ export const SocialFeed: React.FC<SocialFeedProps> = ({
   isDarkMode,
   onAddPost,
   onUpdatePost,
+  userId,
 }) => {
   const feedPosts = posts;
 
@@ -27,6 +29,8 @@ export const SocialFeed: React.FC<SocialFeedProps> = ({
       const updated = await api<SocialPost>(
         `/api/social-posts/${postId}/like`,
         {},
+        "POST",
+        userId ?? "",
       );
       onUpdatePost(updated);
       setError(null);

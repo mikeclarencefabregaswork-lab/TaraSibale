@@ -7,6 +7,7 @@ import { api, errorText } from "../api";
 import { Accommodation, Attraction, Review } from "../types";
 
 interface ReviewSystemProps {
+  userId?: string;
   reviews: Review[];
   attractions: Attraction[];
   accommodations: Accommodation[];
@@ -32,6 +33,7 @@ export const ReviewSystem: React.FC<ReviewSystemProps> = ({
   onAddReview,
   onUpdateReview,
   preSelectedTargetId,
+  userId,
 }) => {
   const reviewsList = reviews;
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +58,7 @@ export const ReviewSystem: React.FC<ReviewSystemProps> = ({
 
   const handleHelpfulClick = async (reviewId: string) => {
     try {
-      const updated = await api<Review>(`/api/reviews/${reviewId}/helpful`, {});
+      const updated = await api<Review>(`/api/reviews/${reviewId}/helpful`, {}, "POST", userId ?? "");
       onUpdateReview(updated);
       setError(null);
     } catch (error) {
